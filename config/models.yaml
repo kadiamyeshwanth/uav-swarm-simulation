@@ -1,0 +1,5 @@
+yolo_model: yolov3
+yolo_device: auto
+yolo_confidence: 0.85
+gnn_hidden_dim: 128
+gnn_num_layers: 2

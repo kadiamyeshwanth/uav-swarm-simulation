@@ -1,0 +1,10 @@
+backend: airsim
+ip: 127.0.0.1
+port: 41451
+timeout_s: 5.0
+drone_ids:
+- Drone1
+- Drone2
+- Drone3
+- Drone4
+- Drone5
