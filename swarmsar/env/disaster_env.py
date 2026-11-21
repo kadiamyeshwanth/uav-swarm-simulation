@@ -108,7 +108,11 @@ class DisasterEnv:
     VICTIM_RADIUS    = (20.0, 120.0)  # m, victims spawn in this ring around the origin
 
     def __init__(self, ip: str = "127.0.0.1", lidar_name: str = "LidarSensor1",
-                 seed: Optional[int] = None):
+                 seed: Optional[int] = None, scenario: Optional[str] = None):
+        # Disaster scenario from configs/scenarios.yaml, built in the Unreal map by
+        # SceneController.apply_scenario. None (default) leaves the scene exactly as before.
+        self.scenario = scenario
+        self.scenario_info: Optional[dict] = None
         self.drone_ids = list(self.DRONE_IDS)
         self.rng = np.random.default_rng(seed)
 
@@ -262,7 +266,11 @@ class DisasterEnv:
 
         self.client.reset()
         time.sleep(0.5)
-        self.victim_actors = self.scene.place_victims(self.victims, self.rng)
+        if self.scenario is None:
+            self.victim_actors = self.scene.place_victims(self.victims, self.rng)
+        else:
+            self.scenario_info = self.scene.apply_scenario(self.scenario, self.rng, victims=self.victims)
+            self.victim_actors = [v["actor"] for v in self.scenario_info["victims"]]
         for drone in self.drone_ids:
             self.client.enableApiControl(True, vehicle_name=drone)
 

@@ -124,3 +124,181 @@ class SceneController:
         h = int(hour) % 24
         m = int(round((hour - int(hour)) * 60)) % 60
         self.client.simSetTimeOfDay(True, f"{date} {h:02d}:{m:02d}:00", True, 0.0, 60.0, False)
+
+    # ── disaster scenarios (configs/scenarios.yaml) ─────────────────────────────────
+    def _pool(self, prefix: str) -> List[str]:
+        try:
+            return sorted(self.client.simListSceneObjects(f"{prefix}_.*"))
+        except Exception:
+            return []
+
+    def _park(self, names: Sequence[str]) -> None:
+        for k, name in enumerate(names):
+            self.client.simSetObjectPose(
+                name, airsim.Pose(airsim.Vector3r(-PARK_DISTANCE_M - 10 * k, -PARK_DISTANCE_M, -500.0),
+                                  airsim.to_quaternion(0, 0, 0)), True)
+
+    def _put(self, name: str, x: float, y: float, yaw: float, dz: float = 0.0) -> None:
+        z = self.grid.z_at(x, y)
+        z = 0.0 if z is None else z
+        self.client.simSetObjectPose(name, airsim.Pose(airsim.Vector3r(x, y, z + dz),
+                                                       airsim.to_quaternion(0.0, 0.0, yaw)), True)
+
+    def place_victims_with_poses(self, positions: Sequence[Tuple[float, float]], poses: Sequence[str],
+                                 rng: np.random.Generator) -> List[str]:
+        """Like :meth:`place_victims`, but each victim's pose is drawn from ``poses``
+        (``standing`` / ``lying``; the map has 5 mannequins of each)."""
+        by_pose = {p: [a for a in self.victim_actors if a.endswith(p)] for p in ("standing", "lying")}
+        unknown = set(poses) - set(by_pose)
+        if unknown:
+            raise ValueError(f"poses {sorted(unknown)} not available in the map (only standing, lying)")
+        order: List[str] = []
+        for _ in positions:
+            pose = str(rng.choice(list(poses)))
+            free = [a for a in by_pose[pose] if a not in order] or \
+                   [a for p in poses for a in by_pose[p] if a not in order]
+            order.append(free[0])
+        rest = [a for a in self.victim_actors if a not in order]
+        saved = self.victim_actors
+        try:
+            self.victim_actors = order + rest   # place_victims uses actors in this order
+            return self.place_victims(positions, rng)
+        finally:
+            self.victim_actors = saved
+
+    def apply_scenario(self, name: str, rng: np.random.Generator,
+                       victims: Optional[Sequence[Tuple[float, float]]] = None,
+                       calibration: Optional[dict] = None) -> dict:
+        """Build scenario ``name`` around the given victim positions (world NED x, y).
+
+        Sets time of day and fog (density from the *measured* visibility calibration),
+        places the victims in the scenario's poses, puts canopy trees over/around them
+        to reach a per-victim occlusion drawn from ``victim_occlusion`` (tree offset from
+        the measured occlusion curve), moves fire/smoke emitters to ground points at
+        least ``FIRE_MIN_VICTIM_DIST_M`` from every victim, and lays hot-spot discs with a
+        non-victim "hot" segmentation ID. Unused pool actors are parked.
+
+        Returns the scene ground truth (for building labels / analysis only; detection
+        must never use it).
+        """
+        from swarmsar.env.scenarios import load_specs  # local: keeps sim importable alone
+
+        specs = load_specs()
+        if name not in specs:
+            raise ValueError(f"unknown scenario {name!r}; defined: {sorted(specs)}")
+        spec = specs[name]
+        cal = calibration if calibration is not None else load_calibration()
+        if not self.available:
+            raise RuntimeError("the running map has no victim actors / ground grid")
+        victims = list(victims or [])
+        info: dict = {"scenario": name, "victims": [], "fires": [], "hot_spots": []}
+
+        self.set_time_of_day(float(spec["time_of_day_h"]))
+        vis = float(spec["visibility_m"])
+        density = 0.0 if vis >= CLEAR_VISIBILITY_M else fog_density_for_visibility(vis, cal)
+        self.set_fog(density)
+        info["fog_density"] = density
+
+        actors = self.place_victims_with_poses(victims, spec["victim_poses"], rng)
+
+        # trees: canopy over each victim at the offset giving the drawn occlusion
+        trees, used_trees = self._pool("ScenarioTree"), 0
+        occ_lo, occ_hi = (float(v) for v in spec["victim_occlusion"])
+        cover = spec.get("tree_cover", "none")
+        for k, ((vx, vy), actor) in enumerate(zip(victims, actors)):
+            occ = float(rng.uniform(occ_lo, occ_hi)) if occ_hi > 0 else 0.0
+            # place_victims tags the k-th placed victim with VICTIM_SEG_ID_BASE + k
+            rec = {"actor": actor, "x": vx, "y": vy, "pose": actor.rsplit("_", 1)[-1],
+                   "occlusion_target": occ, "seg_id": VICTIM_SEG_ID_BASE + k}
+            if occ > 0 and used_trees < len(trees):
+                off = tree_offset_for_occlusion(occ, cal)
+                a = rng.uniform(0, 2 * math.pi)
+                self._put(trees[used_trees], vx + off * math.cos(a), vy + off * math.sin(a),
+                          rng.uniform(-math.pi, math.pi))
+                used_trees += 1
+                rec["canopy_offset_m"] = off
+            n_around = {"dense": 3, "sparse": 1}.get(cover, 0)
+            for _ in range(n_around):
+                if used_trees >= len(trees):
+                    break
+                d, a = rng.uniform(*AROUND_TREE_DIST_M), rng.uniform(0, 2 * math.pi)
+                self._put(trees[used_trees], vx + d * math.cos(a), vy + d * math.sin(a),
+                          rng.uniform(-math.pi, math.pi))
+                used_trees += 1
+            info["victims"].append(rec)
+        self._park(trees[used_trees:])
+
+        # fire + smoke emitters >= 25 m from every victim, on the ground
+        fires, smokes = self._pool("ScenarioFire"), self._pool("ScenarioSmoke")
+        n_fire = int(spec.get("fire_sources", 0))
+        if n_fire > min(len(fires), len(smokes)):
+            raise RuntimeError(f"map has {min(len(fires), len(smokes))} fire emitters, scenario needs {n_fire}")
+        for k, (x, y) in enumerate(self._ground_points(n_fire, victims, FIRE_MIN_VICTIM_DIST_M, rng)):
+            self._put(fires[k], x, y, 0.0)
+            self._put(smokes[k], x, y, 0.0, dz=-2.0)
+            info["fires"].append({"x": x, "y": y})
+        self._park(fires[n_fire:])
+        self._park(smokes[n_fire:])
+
+        # hot spots: burnt-ground discs with a non-victim hot segmentation ID
+        hots = self._pool("ScenarioHotSpot")
+        n_hot = int(spec.get("hot_spots", 0))
+        if n_hot > len(hots):
+            raise RuntimeError(f"map has {len(hots)} hot-spot discs, scenario needs {n_hot}")
+        hot_id = int(cal["hot_spot_seg_id"]) if n_hot else None
+        for k, (x, y) in enumerate(self._ground_points(n_hot, victims, HOT_SPOT_MIN_VICTIM_DIST_M, rng)):
+            self._put(hots[k], x, y, rng.uniform(-math.pi, math.pi), dz=-0.02)
+            self.client.simSetSegmentationObjectID(hots[k], hot_id, True)
+            info["hot_spots"].append({"x": x, "y": y, "seg_id": hot_id})
+        for name_ in hots[n_hot:]:
+            self.client.simSetSegmentationObjectID(name_, 0, True)
+        self._park(hots[n_hot:])
+        return info
+
+    def _ground_points(self, n: int, avoid: Sequence[Tuple[float, float]], min_dist: float,
+                       rng: np.random.Generator, r_range: Tuple[float, float] = (20.0, 150.0)) -> List[Tuple[float, float]]:
+        pts: List[Tuple[float, float]] = []
+        for _ in range(5000):
+            if len(pts) == n:
+                break
+            d, a = rng.uniform(*r_range), rng.uniform(0, 2 * math.pi)
+            x, y = d * math.cos(a), d * math.sin(a)
+            if self.grid.z_at(x, y) is None:
+                continue
+            if all(math.hypot(x - vx, y - vy) >= min_dist for vx, vy in avoid):
+                pts.append((x, y))
+        if len(pts) < n:
+            raise RuntimeError(f"could only find {len(pts)} of {n} ground points >= {min_dist} m from victims")
+        return pts
+
+
+# ── scenario constants and measured calibration ─────────────────────────────────────
+CLEAR_VISIBILITY_M = 2000.0           # scenarios.yaml uses 2000 m for "no haze"
+FIRE_MIN_VICTIM_DIST_M = 25.0         # scenarios.yaml: fire >= 25 m from any victim
+HOT_SPOT_MIN_VICTIM_DIST_M = 10.0
+AROUND_TREE_DIST_M = (4.0, 9.0)       # extra trees near each victim (dense / sparse cover)
+CALIBRATION_PATH = Path(__file__).resolve().parents[2] / "unreal" / "maps" / "scenario_calibration.json"
+
+
+def load_calibration(path: Path = CALIBRATION_PATH) -> dict:
+    """Measured mappings written by ``scripts/calibrate_scenarios.py``."""
+    try:
+        return json.loads(Path(path).read_text(encoding="utf-8"))
+    except OSError as exc:
+        raise RuntimeError(f"no scenario calibration at {path}; run scripts/calibrate_scenarios.py") from exc
+
+
+def fog_density_for_visibility(visibility_m: float, cal: dict) -> float:
+    """Inverse of the measured density -> visibility curve (log-linear interpolation)."""
+    d = np.asarray(cal["fog"]["density"], float)
+    v = np.asarray(cal["fog"]["visibility_m"], float)
+    order = np.argsort(v)                                   # visibility falls as density rises
+    return float(np.interp(math.log(visibility_m), np.log(v[order]), d[order]))
+
+
+def tree_offset_for_occlusion(occlusion: float, cal: dict) -> float:
+    """Horizontal tree-to-victim offset (m) whose measured occlusion is ``occlusion``."""
+    off = np.asarray(cal["tree_occlusion"]["offset_m"], float)
+    occ = np.asarray(cal["tree_occlusion"]["occlusion"], float)
+    order = np.argsort(occ)
+    return float(np.interp(occlusion, occ[order], off[order]))

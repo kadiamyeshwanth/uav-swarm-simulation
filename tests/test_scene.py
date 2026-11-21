@@ -38,3 +38,88 @@ def test_scene_without_victims_fails_soft():
     s = SceneController(_NoVictimsClient(), grid=_grid())
     assert not s.available
     assert s.place_victims([(1.0, 2.0)], np.random.default_rng(0)) == []
+
+
+# ── apply_scenario ─────────────────────────────────────────────────────────────────
+import math  # noqa: E402
+
+import pytest  # noqa: E402
+
+from swarmsar.env.scenarios import load_specs  # noqa: E402
+from swarmsar.sim.scene import (VICTIM_SEG_ID_BASE, fog_density_for_visibility,  # noqa: E402
+                                tree_offset_for_occlusion)
+
+CAL = {"fog": {"density": [0.05, 0.1, 0.2, 0.5], "visibility_m": [400.0, 150.0, 60.0, 20.0]},
+       "tree_occlusion": {"offset_m": [0.0, 1.0, 2.0, 4.0], "occlusion": [0.9, 0.7, 0.4, 0.0]},
+       "hot_spot_seg_id": 7}
+
+
+class _PoolClient:
+    """Records the scene calls apply_scenario makes."""
+
+    def __init__(self):
+        self.objects = ([f"Victim_{i:02d}_{'lying' if i % 2 else 'standing'}" for i in range(10)]
+                        + [f"ScenarioTree_{i:02d}" for i in range(40)]
+                        + [f"ScenarioFire_{i:02d}" for i in range(8)] + [f"ScenarioSmoke_{i:02d}" for i in range(8)]
+                        + [f"ScenarioHotSpot_{i:02d}" for i in range(10)])
+        self.poses, self.seg, self.fog, self.tod = {}, {}, None, None
+
+    def simListSceneObjects(self, regex):
+        import re
+        return [o for o in self.objects if re.fullmatch(regex, o)]
+
+    def simSetObjectPose(self, name, pose, teleport=True):
+        self.poses[name] = (pose.position.x_val, pose.position.y_val)
+
+    def simSetSegmentationObjectID(self, name, sid, is_regex=False):
+        self.seg[name] = sid
+
+    def simEnableWeather(self, on):
+        pass
+
+    def simSetWeatherParameter(self, param, val):
+        self.fog = val
+
+    def simSetTimeOfDay(self, *args):
+        self.tod = args[1]
+
+
+def _flat_grid():
+    return GroundGrid({"grid_step_m": 10.0, "grid_origin_ned": [-500.0, -500.0],
+                       "ground_z_ned": [[0.0] * 101 for _ in range(101)]})
+
+
+def test_calibration_inverses():
+    assert abs(fog_density_for_visibility(60.0, CAL) - 0.2) < 1e-9
+    assert abs(tree_offset_for_occlusion(0.4, CAL) - 2.0) < 1e-9
+
+
+@pytest.mark.parametrize("name", ["clear", "forest", "smoke", "night", "fire"])
+def test_apply_scenario_follows_yaml(name):
+    spec = load_specs()[name]
+    c = _PoolClient()
+    s = SceneController(c, grid=_flat_grid())
+    victims = [(30.0, 0.0), (-40.0, 20.0), (10.0, -60.0)]
+    info = s.apply_scenario(name, np.random.default_rng(1), victims=victims, calibration=CAL)
+    assert c.tod.endswith(f"{int(spec['time_of_day_h']):02d}:00:00")
+    assert (c.fog == 0.0) if spec["visibility_m"] >= 2000 else (c.fog > 0)
+    assert len(info["victims"]) == 3
+    assert {v["pose"] for v in info["victims"]} <= set(spec["victim_poses"])
+    lo, hi = spec["victim_occlusion"]
+    assert all(lo <= v["occlusion_target"] <= hi for v in info["victims"])
+    for v in info["victims"]:   # the reported ID is the one actually set in the sim
+        assert c.seg[v["actor"]] == v["seg_id"] >= VICTIM_SEG_ID_BASE
+    assert len(info["fires"]) == spec["fire_sources"]
+    for f in info["fires"]:
+        assert min(math.hypot(f["x"] - x, f["y"] - y) for x, y in victims) >= 25.0
+    assert len(info["hot_spots"]) == spec["hot_spots"]
+    for h in info["hot_spots"]:
+        assert h["seg_id"] == 7 and h["seg_id"] < VICTIM_SEG_ID_BASE
+    used_hot = sum(1 for k, v in c.seg.items() if k.startswith("ScenarioHotSpot") and v == 7)
+    assert used_hot == spec["hot_spots"]
+
+
+def test_unknown_scenario_rejected():
+    s = SceneController(_PoolClient(), grid=_flat_grid())
+    with pytest.raises(ValueError):
+        s.apply_scenario("volcano", np.random.default_rng(0), victims=[(30.0, 0.0)], calibration=CAL)
