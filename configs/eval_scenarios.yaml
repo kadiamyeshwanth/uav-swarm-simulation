@@ -1,0 +1,32 @@
+# Disaster scenarios: every method × 5 scenarios × 30 paired episodes, 5 drones.
+# All five scenarios (clear included) use the MEASURED sensor models from
+# configs/scenario_sensor_models.yaml (scripts/fit_scenario_models.py), so they are
+# comparable with each other. evaluate.py refuses to run a scenario that is not
+# calibrated yet (or skips it with --skip-uncalibrated). The main results
+# (configs/eval_main.yaml) keep the original WP-0 sensor model.
+env:
+  n_victims: 5
+  acoustic_radius: 25.0        # not used by measured scenarios (the audio curve replaces it)
+  victim_radius: [10.0, 135.0]
+  dt: 0.2
+  max_steps: 1500
+  obs_extras: true
+  comms: true
+  packet_loss: 0.1
+  end_on_all_rescued: true
+  sensor_model: measured
+  energy: {hover_w: 180.0, speed_w_per_ms: 6.0, payload_w: 20.0, capacity_wh: 74.0, initial_soc: [0.35, 1.0]}
+  reward: {mode: paper, coverage: 0.5, speed2: 0.005, rescue: 200.0, collision: 100.0}
+scenarios: [clear, forest, smoke, night, fire]
+n_drones: [5]
+episodes: 30
+seed_base: 1000
+out: outputs/eval/scenarios
+methods:
+  - {name: random}
+  - {name: star_sweep}
+  - {name: lawnmower}
+  - {name: greedy}
+  - {name: gnn_ppo, checkpoints: "outputs/train/gnn_ppo_s*/final.pt"}
+  - {name: mha_ppo, checkpoints: "outputs/train/mha_ppo_s*/final.pt"}
+  - {name: gnn_ppo_nocomm, checkpoints: "outputs/train/gnn_ppo_nocomm_s*/final.pt", env: {comms: false}}

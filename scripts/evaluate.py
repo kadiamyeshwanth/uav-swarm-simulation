@@ -52,13 +52,19 @@ def _job(args):
     from swarmsar.env.fast_env import FastEnv
     from swarmsar.evaluation import env_config_for, make_method, run_episode
 
-    name, base, ckpt, train_seed, env_cfg, env_over, n, seeds = args
+    name, base, ckpt, train_seed, env_cfg, env_over, n, seeds, scenario = args
     method = make_method(base, checkpoint=ckpt, seed=0)
-    env = FastEnv(env_config_for(method, env_cfg, {**(env_over or {}), "n_drones": n}))
+    over = {**(env_over or {}), "n_drones": n}
+    if scenario is not None:
+        over["scenario"] = scenario
+    env = FastEnv(env_config_for(method, env_cfg, over))
     rows = []
     for s in seeds:
         m = run_episode(env, method, s)
-        rows.append({"method": name, "train_seed": train_seed, "checkpoint": ckpt or "", **m})
+        row = {"method": name, "train_seed": train_seed, "checkpoint": ckpt or "", **m}
+        if scenario is not None:
+            row["scenario"] = scenario
+        rows.append(row)
     return rows
 
 
@@ -70,6 +76,9 @@ def main() -> None:
     ap.add_argument("--n-drones", type=int, nargs="*", default=None)
     ap.add_argument("--out", default=None)
     ap.add_argument("--workers", type=int, default=6)
+    ap.add_argument("--scenarios", nargs="*", default=None, help="subset of the config's scenarios")
+    ap.add_argument("--skip-uncalibrated", action="store_true",
+                    help="skip scenarios without measured sensor models instead of failing")
     args = ap.parse_args()
 
     cfg = yaml.safe_load(Path(args.config).read_text(encoding="utf-8"))
@@ -78,6 +87,27 @@ def main() -> None:
     sizes = args.n_drones or cfg.get("n_drones", [5])
     out = Path(args.out or paths.REPO_ROOT / cfg.get("out", "outputs/eval/main"))
     out.mkdir(parents=True, exist_ok=True)
+
+    # Optional scenario sweep (configs/eval_scenarios.yaml). Without a "scenarios" key the
+    # behaviour and the output columns are exactly as before.
+    scenarios = [None]
+    skipped = []
+    if cfg.get("scenarios"):
+        from swarmsar.env.fast_env import FastEnv
+        from swarmsar.env.scenarios import ScenarioNotCalibrated
+
+        scenarios = []
+        for scn in args.scenarios or cfg["scenarios"]:
+            try:
+                FastEnv({**cfg["env"], "scenario": scn})      # loads + validates the measured model
+                scenarios.append(scn)
+            except ScenarioNotCalibrated as exc:
+                if not args.skip_uncalibrated:
+                    raise SystemExit(f"[eval] {exc} (use --skip-uncalibrated to evaluate the other scenarios)") from None
+                print(f"[eval] SKIPPED scenario {scn!r}: not calibrated", flush=True)
+                skipped.append(scn)
+        if not scenarios:
+            raise SystemExit("[eval] no calibrated scenario to evaluate")
 
     jobs = []
     used = []
@@ -99,15 +129,17 @@ def main() -> None:
             entries = [(None, "")]
         for ck, tseed in entries:
             used.append({"method": name, "checkpoint": ck, "train_seed": tseed})
-            for n in sizes:
-                jobs.append((name, "ppo" if ck else base, ck, tseed, cfg["env"], m.get("env"), n, seeds))
+            for scn in scenarios:
+                for n in sizes:
+                    jobs.append((name, "ppo" if ck else base, ck, tseed, cfg["env"], m.get("env"), n, seeds, scn))
 
     print(f"[eval] {len(jobs)} jobs × {episodes} episodes → {out}", flush=True)
     rows = []
     with ProcessPoolExecutor(max_workers=args.workers) as ex:
         for r in ex.map(_job, jobs):
             rows += r
-            print(f"[eval] {r[0]['method']:>16} n={r[0]['n_drones']:>2} seed={r[0]['train_seed']!s:>2}: "
+            tag = f" {r[0]['scenario']:>6}" if "scenario" in r[0] else ""
+            print(f"[eval] {r[0]['method']:>16}{tag} n={r[0]['n_drones']:>2} seed={r[0]['train_seed']!s:>2}: "
                   f"success {pd.DataFrame(r)['rescue_success_rate'].mean():.3f}, "
                   f"t_all {pd.DataFrame(r)['time_to_all_rescued_s'].mean():.1f}s", flush=True)
     df = pd.DataFrame(rows)
@@ -122,6 +154,7 @@ def main() -> None:
         commit = "unknown"
     (out / "eval_config.yaml").write_text(yaml.safe_dump(
         {**cfg, "episodes": episodes, "seeds": seeds, "n_drones": sizes, "checkpoints_used": used,
+         **({"scenarios_evaluated": scenarios, "scenarios_skipped": skipped} if cfg.get("scenarios") else {}),
          "git_commit": commit, "command": " ".join(sys.argv)}, sort_keys=False), encoding="utf-8")
     print(f"[eval] wrote {len(df)} rows → {path}")
 

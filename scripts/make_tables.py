@@ -37,6 +37,11 @@ METRICS = [
     ("energy_wh", "Energy (Wh)", 1.0, "{:.1f}"),
     ("delegation_events", "Delegations / ep", 1.0, "{:.2f}"),
 ]
+# Table rows are grouped by swarm size, or by scenario when the evaluation has a
+# "scenario" column (configs/eval_scenarios.yaml).
+GROUP = "n_drones"
+GROUP_LABEL = {"n_drones": "Drones", "scenario": "Scenario"}
+GROUP_TEX = {"n_drones": "$N$", "scenario": "Scenario"}
 METHOD_ORDER = ["random", "star_sweep", "lawnmower", "greedy", "mha_ppo", "gnn_ppo", "gnn_ppo_nocomm"]
 
 
@@ -65,8 +70,8 @@ def holm(p: np.ndarray) -> np.ndarray:
 
 def summarise(df: pd.DataFrame) -> pd.DataFrame:
     rows = []
-    for (n, method), g in df.groupby(["n_drones", "method"]):
-        row = {"n_drones": n, "method": method, "episodes": len(g),
+    for (n, method), g in df.groupby([GROUP, "method"]):
+        row = {GROUP: n, "method": method, "episodes": len(g),
                "train_seeds": g["train_seed"].nunique() if g["train_seed"].notna().any() else 0}
         for key, _, _, _ in METRICS:
             m, h, k = mean_ci(g[key])
@@ -77,7 +82,7 @@ def summarise(df: pd.DataFrame) -> pd.DataFrame:
         rows.append(row)
     s = pd.DataFrame(rows)
     s["_o"] = s["method"].map({m: i for i, m in enumerate(METHOD_ORDER)}).fillna(99)
-    return s.sort_values(["n_drones", "_o", "method"]).drop(columns="_o")
+    return s.sort_values([GROUP, "_o", "method"]).drop(columns="_o")
 
 
 def fmt(m, h, f) -> str:
@@ -87,10 +92,10 @@ def fmt(m, h, f) -> str:
 
 
 def to_markdown(s: pd.DataFrame) -> str:
-    cols = ["Drones", "Method"] + [lab for _, lab, _, _ in METRICS] + ["Collision-free eps", "Censored"]
+    cols = [GROUP_LABEL[GROUP], "Method"] + [lab for _, lab, _, _ in METRICS] + ["Collision-free eps", "Censored"]
     lines = ["| " + " | ".join(cols) + " |", "|" + "---|" * len(cols)]
     for _, r in s.iterrows():
-        cells = [str(r["n_drones"]), r["method"]]
+        cells = [str(r[GROUP]), r["method"]]
         cells += [fmt(r[f"{k}_mean"], r[f"{k}_ci95"], f) for k, _, _, f in METRICS]
         cells += [f"{r['collision_free_episode_rate']:.2f}", f"{r['all_rescued_censored_frac']:.2f}"]
         lines.append("| " + " | ".join(cells) + " |")
@@ -99,14 +104,14 @@ def to_markdown(s: pd.DataFrame) -> str:
 
 def to_latex(s: pd.DataFrame) -> str:
     keys = [m for m in METRICS if m[0] != "delegation_events"]
-    head = " & ".join(["$N$", "Method"] + [lab.replace("%", r"\%") for _, lab, _, _ in keys]) + r" \\"
+    head = " & ".join([GROUP_TEX[GROUP], "Method"] + [lab.replace("%", r"\%") for _, lab, _, _ in keys]) + r" \\"
     out = [r"\begin{tabular}{ll" + "r" * len(keys) + "}", r"\toprule", head, r"\midrule"]
     last_n = None
     for _, r in s.iterrows():
-        if last_n is not None and r["n_drones"] != last_n:
+        if last_n is not None and r[GROUP] != last_n:
             out.append(r"\midrule")
-        last_n = r["n_drones"]
-        cells = [str(r["n_drones"]), r["method"].replace("_", r"\_")]
+        last_n = r[GROUP]
+        cells = [str(r[GROUP]), r["method"].replace("_", r"\_")]
         cells += [fmt(r[f"{k}_mean"], r[f"{k}_ci95"], f).replace("±", r"$\pm$") for k, _, _, f in keys]
         out.append(" & ".join(cells) + r" \\")
     out += [r"\bottomrule", r"\end{tabular}"]
@@ -115,7 +120,7 @@ def to_latex(s: pd.DataFrame) -> str:
 
 def tests_vs(df: pd.DataFrame, ref: str = "lawnmower", key: str = "time_to_all_rescued_s") -> pd.DataFrame:
     rows = []
-    for n, g in df.groupby("n_drones"):
+    for n, g in df.groupby(GROUP):
         base = g[g["method"] == ref][key].dropna().values
         if len(base) < 2:
             continue
@@ -128,7 +133,7 @@ def tests_vs(df: pd.DataFrame, ref: str = "lawnmower", key: str = "time_to_all_r
             t = stats.ttest_ind(x, base, equal_var=False)
             u = stats.mannwhitneyu(x, base, alternative="two-sided")
             pooled = math.sqrt((x.var(ddof=1) + base.var(ddof=1)) / 2) or math.nan
-            rows.append({"n_drones": n, "method": method, "reference": ref, "metric": key,
+            rows.append({GROUP: n, "method": method, "reference": ref, "metric": key,
                          "mean": x.mean(), "ref_mean": base.mean(), "diff": x.mean() - base.mean(),
                          "cohens_d": (x.mean() - base.mean()) / pooled,
                          "shapiro_p": stats.shapiro(x).pvalue if len(x) >= 3 else math.nan,
@@ -144,7 +149,7 @@ def seed_spread(df: pd.DataFrame) -> pd.DataFrame:
     learned = df[df["checkpoint"].fillna("").astype(str) != ""]
     if learned.empty:
         return pd.DataFrame()
-    per_seed = learned.groupby(["n_drones", "method", "train_seed"])[
+    per_seed = learned.groupby([GROUP, "method", "train_seed"])[
         ["rescue_success_rate", "time_to_all_rescued_s", "coverage_pct"]].mean().reset_index()
     return per_seed
 
@@ -159,6 +164,8 @@ def main() -> None:
     out = paths.REPO_ROOT / args.out
     out.mkdir(parents=True, exist_ok=True)
     df = pd.read_csv(src)
+    global GROUP
+    GROUP = "scenario" if "scenario" in df.columns else "n_drones"
     s = summarise(df)
     s.to_csv(out / f"{args.name}_summary.csv", index=False)
     md = (f"Source: `{args.eval}/episodes.csv` ({len(df)} episodes). Mean ± 95% CI (t) over episodes; "
