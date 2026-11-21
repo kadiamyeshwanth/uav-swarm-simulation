@@ -134,6 +134,13 @@ class DisasterEnv:
             settings_text = self.client.getSettingsString()
         except Exception:
             settings_text = ""
+        # The swarm is whatever settings.json defines (1/3/5/7/10-drone templates);
+        # fall back to DRONE_IDS when the settings name no vehicles.
+        names = frames.vehicle_names_from_settings_string(settings_text)
+        if names and names != self.drone_ids:
+            self.drone_ids = names
+            self._reset_state()
+        print(f"[DisasterEnv] Drones: {self.drone_ids}")
         self.spawn = frames.spawn_offsets_from_settings_string(settings_text, self.drone_ids)
         print(f"[DisasterEnv] Spawn offsets (world NED): {self.spawn}")
 

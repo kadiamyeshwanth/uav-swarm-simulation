@@ -14,7 +14,19 @@ def test_spawn_offsets_read_from_repo_settings():
     names = [f"Drone{i}" for i in range(1, 6)]
     offs = frames.spawn_offsets_from_settings(settings, names)
     assert offs["Drone1"] == (0.0, 0.0, 0.0)
-    assert offs["Drone5"] == (0.0, 12.0, 0.0)
+    assert offs["Drone5"] == (3.0, 3.0, 0.0)  # 3 m grid from make_settings.py
+
+
+@pytest.mark.parametrize("n", [1, 3, 5, 7, 10])
+def test_vehicle_names_follow_settings_template(n):
+    text = (REPO / f"unreal/settings/settings_{n}drones.json").read_text()
+    assert frames.vehicle_names_from_settings_string(text) == [f"Drone{i}" for i in range(1, n + 1)]
+
+
+def test_vehicle_names_empty_or_bad_settings():
+    assert frames.vehicle_names_from_settings_string("") == []
+    assert frames.vehicle_names_from_settings_string("not json") == []
+    assert frames.vehicle_names_from_settings_string('{"SimMode": "Multirotor"}') == []
 
 
 def test_missing_vehicle_defaults_to_origin():

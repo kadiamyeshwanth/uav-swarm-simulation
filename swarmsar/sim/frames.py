@@ -15,7 +15,8 @@ both frames (the frames differ only by a translation, with Yaw = 0 spawns).
 from __future__ import annotations
 
 import json
-from typing import Dict, Iterable, Sequence, Tuple
+import re
+from typing import Dict, Iterable, List, Sequence, Tuple
 
 Vec3 = Tuple[float, float, float]
 
@@ -41,6 +42,22 @@ def spawn_offsets_from_settings(settings: dict, vehicle_names: Iterable[str]) ->
             float(cfg.get("Z", 0.0) or 0.0),
         )
     return offsets
+
+
+def vehicle_names_from_settings_string(text: str) -> List[str]:
+    """Vehicle names in AirSim settings JSON, in natural order (Drone2 before Drone10).
+
+    Returns an empty list when the text is empty, unparsable or has no ``Vehicles``.
+    """
+    try:
+        vehicles = (json.loads(text) if text else {}).get("Vehicles", {}) or {}
+    except (ValueError, AttributeError):
+        return []
+
+    def natural(name: str):
+        return [int(p) if p.isdigit() else p for p in re.split(r"(\d+)", name)]
+
+    return sorted(vehicles, key=natural)
 
 
 def spawn_offsets_from_settings_string(text: str, vehicle_names: Iterable[str]) -> Dict[str, Vec3]:
