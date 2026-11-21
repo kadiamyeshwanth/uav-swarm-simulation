@@ -121,6 +121,14 @@ class FastEnvConfig:
     # radius: r ~ U(r_min, r_max) as DisasterEnv (denser near the centre per m²);
     # area: uniform over the ring's area (robustness check)
     victim_sampling: str = "radius"
+    # Disaster scenario (configs/scenarios.yaml). "clear" with sensor_model "auto" is the
+    # original WP-0 sensor model, bit-for-bit. Any other scenario (or sensor_model
+    # "measured") uses curves fitted from Unreal/audio measurements
+    # (configs/scenario_sensor_models.yaml) and refuses to run without them.
+    scenario: str = "clear"
+    sensor_model: str = "auto"       # auto | legacy | measured
+    scenarios_file: Optional[str] = None
+    sensor_models_file: Optional[str] = None
     energy: EnergyConfig = field(default_factory=EnergyConfig)
     reward: RewardConfig = field(default_factory=RewardConfig)
 
@@ -181,6 +189,14 @@ class FastEnv:
                                   r0 * np.sin(np.radians(self.sectors_deg))], axis=1)
         self.source_level = 10 ** (_VAD_SNR_DB / 10.0) * _NOMINAL_RESIDUAL * config.acoustic_radius ** 2
         self._build_sector_tables()
+        self.scn = None
+        if config.sensor_model not in ("auto", "legacy", "measured"):
+            raise ValueError(f"sensor_model must be auto, legacy or measured, not {config.sensor_model!r}")
+        if config.sensor_model == "measured" or (config.sensor_model == "auto" and config.scenario != "clear"):
+            from swarmsar.env.scenarios import load_model
+            self.scn = load_model(config.scenario, config.scenarios_file, config.sensor_models_file)
+        elif config.scenario != "clear":
+            raise ValueError("sensor_model 'legacy' is only defined for scenario 'clear'")
         self.current_episode = 0
         self.current_step = 0
         self.victims: List[Tuple[float, float]] = []
@@ -249,6 +265,14 @@ class FastEnv:
         self.first_vad_time = [math.nan] * cfg.n_victims
         self.rescue_time = [math.nan] * cfg.n_victims
         self.rescue_log: List[dict] = []
+        self.occlusion = np.zeros(cfg.n_victims)
+        self.hot_spots: List[Tuple[float, float]] = []
+        self.blob: Dict[int, Tuple[int, Tuple[float, float]]] = {}
+        self.blob_near = np.zeros(n, dtype=int)
+        self.false_alarm_diversions = 0
+        self.false_alarm_steps = 0
+        if self.scn is not None:
+            self._generate_scenario_world()
         self._comms_exchange()
         for i in range(n):
             self._mark_coverage(i)
@@ -305,6 +329,8 @@ class FastEnv:
 
         self.current_step += 1
         self._comms_exchange()
+        if self.scn is not None and self.cfg.comms:
+            self.rejected = np.stack([self.rejected[self.delivered[i]].any(axis=0) for i in range(n)])
 
         rewards = np.zeros(n)
         collided = self._collisions()
@@ -372,6 +398,7 @@ class FastEnv:
             self.vel[dead] = 0.0
             for i in np.flatnonzero(dead):
                 self.reroute.pop(int(i), None)
+                self.blob.pop(int(i), None)
                 self.search_states[i] = int(SearchState.PATROL)
 
     def _clamp(self, v: np.ndarray) -> np.ndarray:
@@ -501,6 +528,7 @@ class FastEnv:
         self.collision_count[i] += 1
         self.recovering[i] = self.RECOVERY_STEPS
         self.search_states[i] = int(SearchState.PATROL)
+        self.blob.pop(i, None)
         # DisasterEnv lifts the drone 10 m clear; here: push the pair 3 m apart
         d = self.pos[i, :2] - self.pos[:, :2]
         dist = np.hypot(d[:, 0], d[:, 1])
@@ -529,6 +557,8 @@ class FastEnv:
         dists = [math.hypot(self.victims[k][0] - px, self.victims[k][1] - py) for k in act]
         j = int(np.argmin(dists))
         k, dist = act[j], dists[j]
+        if self.scn is not None:
+            return self._audio_frame_measured(k, dist, px, py)
         if dist > self.cfg.acoustic_radius:
             return False, 0.0, math.inf, -1
         g = self.rng.standard_normal(4)
@@ -550,6 +580,9 @@ class FastEnv:
     def _update_audio(self, i: int) -> None:
         if self.recovering[i] > 0 or self.delegated[i] or not self.alive[i]:
             return
+        if self.scn is not None and i in self.blob:
+            self._blob_step(i)
+            return
         vad, doa, rng_est, k = self._audio_frame(i)
         if vad:
             if math.isnan(self.first_vad_time[k]):
@@ -567,6 +600,8 @@ class FastEnv:
             if self.lock_silence[i] >= self.LOCK_TIMEOUT:
                 self.search_states[i] = int(SearchState.PATROL)
                 self.range_est[i] = math.inf
+        if self.scn is not None and self.search_states[i] == SearchState.PATROL and i not in self.reroute:
+            self._thermal_scan(i)
 
     def _estimate_source(self, i: int) -> Tuple[float, float]:
         r = self.range_est[i] if math.isfinite(self.range_est[i]) else self.cfg.acoustic_radius
@@ -598,7 +633,13 @@ class FastEnv:
         dists = [math.hypot(self.victims[k][0] - px, self.victims[k][1] - py) for k in act]
         j = int(np.argmin(dists))
         k, dist = act[j], dists[j]
-        if dist > _DETECT_CONFIRM_DIST:
+        if self.scn is not None:
+            occ = float(self.occlusion[k])
+            p = 1.0 - (1.0 - self.scn.camera.p(dist, occ)) * (1.0 - self.scn.thermal.p(dist, occ))
+            if self.rng.random() >= p:
+                return 0.0
+            self.blob.pop(i, None)
+        elif dist > _DETECT_CONFIRM_DIST:
             return 0.0
         est = self._estimate_source(i)
         self.rescued_indices.append(k)
@@ -616,6 +657,98 @@ class FastEnv:
                 del self.reroute[j2]
         return self.cfg.reward.rescue
 
+    # ── Measured scenario sensor models (configs/scenario_sensor_models.yaml) ──
+    def _generate_scenario_world(self) -> None:
+        """World generation only (ground truth builds the scene, as in Unreal): per-victim
+        occlusion from scenarios.yaml; hot spots uniform over the patrol disk, >= 10 m
+        from every victim."""
+        lo, hi = self.scn.occlusion_range
+        nv = len(self.victims)
+        self.occlusion = self.rng.uniform(lo, hi, size=nv) if nv else np.zeros(0)
+        spots = []
+        while len(spots) < self.scn.hot_spots:
+            r = self.PATROL_RADIUS * math.sqrt(self.rng.random())
+            a = self.rng.uniform(0, 2 * math.pi)
+            x, y = r * math.cos(a), r * math.sin(a)
+            if all(math.hypot(x - vx, y - vy) >= 10.0 for vx, vy in self.victims):
+                spots.append((x, y))
+        self.hot_spots = spots
+        self.rejected = np.zeros((self.n, nv + len(spots)), dtype=bool)   # per drone: blobs ruled out
+
+    def _audio_frame_measured(self, k: int, dist: float, px: float, py: float):
+        """VAD hit with the measured detection probability, DoA error from the measured
+        sigma(d), range estimate with the WP-0 received-level estimator's noise."""
+        if dist > self.scn.audio.max_range():
+            return False, 0.0, math.inf, -1
+        g = self.rng.standard_normal(4)
+        prop = 0.5 + 0.15 * abs(g[0]) + 0.08 * abs(g[1]) + abs(0.05 * g[2])
+        residual = prop * 10 ** (-(_GHDSS_MEAN_DB + _GHDSS_STD_DB * g[3]) / 10.0)
+        rng_est = dist * math.sqrt(residual / _NOMINAL_RESIDUAL)
+        vad = self.rng.random() < self.scn.audio.p(dist)
+        bearing = math.atan2(self.victims[k][1] - py, self.victims[k][0] - px)
+        doa = bearing + self.rng.normal(0.0, self.scn.doa_sigma_rad(dist))
+        doa = (doa + math.pi) % (2 * math.pi) - math.pi
+        return vad, doa, rng_est, k
+
+    def _target_xy(self, t: int) -> Tuple[float, float]:
+        nv = len(self.victims)
+        return self.victims[t] if t < nv else self.hot_spots[t - nv]
+
+    def _thermal_scan(self, i: int) -> None:
+        """Thermal camera during patrol: each visible hot blob (victim or hot spot) is
+        detected with its measured per-frame probability; the drone diverts to the
+        nearest detection."""
+        px, py = self.pos[i, 0], self.pos[i, 1]
+        nv = len(self.victims)
+        hits = []
+        rmax_v = self.scn.thermal.max_range()
+        for k in self._active_victims():
+            if self.rejected[i, k]:
+                continue
+            d = math.hypot(self.victims[k][0] - px, self.victims[k][1] - py)
+            if d <= rmax_v and self.rng.random() < self.scn.thermal.p(d, float(self.occlusion[k])):
+                hits.append((d, k))
+        if self.scn.thermal_false_alarm is not None:
+            rmax_h = self.scn.thermal_false_alarm.max_range()
+            for h, (hx, hy) in enumerate(self.hot_spots):
+                if self.rejected[i, nv + h]:
+                    continue
+                d = math.hypot(hx - px, hy - py)
+                if d <= rmax_h and self.rng.random() < self.scn.thermal_false_alarm.p(d):
+                    hits.append((d, nv + h))
+        if not hits:
+            return
+        _, t = min(hits)
+        self.blob[i] = (t, self._target_xy(t))
+        self.blob_near[i] = 0
+        if t >= nv:
+            self.false_alarm_diversions += 1
+        self.search_states[i] = int(SearchState.AUDIO_LOCK)
+        self._blob_step(i)
+
+    def _blob_step(self, i: int) -> None:
+        """Home on a thermal blob; reject it after LOCK_TIMEOUT steps within CONFIRM_RANGE
+        without a confirmation (the same patience as an audio lock in DisasterEnv)."""
+        t, (bx, by) = self.blob[i]
+        nv = len(self.victims)
+        if t < nv and t in self.rescued_indices:
+            self.blob.pop(i)
+            self.search_states[i] = int(SearchState.PATROL)
+            self.range_est[i] = math.inf
+            return
+        if t >= nv:
+            self.false_alarm_steps += 1
+        d = math.hypot(bx - self.pos[i, 0], by - self.pos[i, 1])
+        self.doa[i] = math.atan2(by - self.pos[i, 1], bx - self.pos[i, 0])
+        self.range_est[i] = d
+        if d < self.CONFIRM_RANGE:
+            self.blob_near[i] += 1
+        if self.blob_near[i] >= self.LOCK_TIMEOUT:
+            self.rejected[i, t] = True
+            self.blob.pop(i)
+            self.search_states[i] = int(SearchState.PATROL)
+            self.range_est[i] = math.inf
+
     # ── Battery delegation ────────────────────────────────────────────────────
     def _check_battery_delegation(self) -> None:
         for i in range(self.n):
@@ -626,6 +759,7 @@ class FastEnv:
                 self.delegation_events += 1
                 self.search_states[i] = int(SearchState.PATROL)
                 self.reroute.pop(i, None)
+                self.blob.pop(i, None)
                 self.pending_delegation[i] = None
         for i in list(self.pending_delegation):
             px, py = self.pos[i, 0], self.pos[i, 1]
@@ -741,4 +875,6 @@ class FastEnv:
             "steps": self.current_step,
             "localisation_error_m": float(np.mean([r["localisation_error_m"] for r in self.rescue_log]))
             if self.rescue_log else math.nan,
+            **({"scenario": self.scn.name, "false_alarm_diversions": self.false_alarm_diversions,
+                "false_alarm_time_s": self.false_alarm_steps * self.cfg.dt} if self.scn is not None else {}),
         }
