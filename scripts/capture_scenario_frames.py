@@ -33,9 +33,10 @@ import numpy as np
 from swarmsar import paths
 from swarmsar.perception.vision.dataset import save_id_color_map, save_sample
 from swarmsar.sim.airsim_client import airsim, connect
-from swarmsar.sim.scene import GroundGrid, SceneController, sample_ground_positions
+from swarmsar.env.scenarios import load_specs
+from swarmsar.sim.scene import GroundGrid, SceneController, load_calibration, sample_ground_positions
 
-DRONE, CAM = "Drone1", "0"
+DRONE, CAM = "", "0"            # ComputerVision mode: the default camera rig
 SCENARIOS = ("clear", "forest", "smoke", "night", "fire")
 
 
@@ -77,14 +78,18 @@ def main():
     args = ap.parse_args()
 
     c = connect()
-    c.enableApiControl(True, DRONE)
-    c.armDisarm(True, DRONE)
-    c.takeoffAsync(vehicle_name=DRONE).join()
+    if json.loads(c.getSettingsString()).get("SimMode") != "ComputerVision":
+        raise SystemExit("start the build with unreal/settings/settings_capture_cv.json (ComputerVision mode)")
     grid = GroundGrid.load()
     scene = SceneController(c, grid)
 
+    cal = load_calibration()
+    specs = load_specs()
     for name in args.scenarios:
         rng = np.random.default_rng(args.seed)
+        # with trees in the scene, fly above the measured tree tops (else the crown fills the view)
+        trees = specs[name].get("tree_cover", "none") != "none"
+        alt = max(args.alt, float(cal["forest_capture_altitude_m"])) if trees else args.alt
         folder = args.out / name
         folder.mkdir(parents=True, exist_ok=True)
         colours, rows, t0 = {}, [], time.time()
@@ -94,7 +99,7 @@ def main():
             v = info["victims"][0]
             gz = grid.z_at(vx, vy) or 0.0
             if v["seg_id"] not in colours:
-                c.simSetVehiclePose(airsim.Pose(airsim.Vector3r(vx, vy, gz - args.alt), airsim.to_quaternion(0, 0, 0)),
+                c.simSetVehiclePose(airsim.Pose(airsim.Vector3r(vx, vy, gz - alt), airsim.to_quaternion(0, 0, 0)),
                                     True, DRONE)
                 c.simSetCameraPose(CAM, airsim.Pose(airsim.Vector3r(0, 0, 0), airsim.to_quaternion(-math.pi / 2, 0, 0)),
                                    vehicle_name=DRONE)
@@ -106,22 +111,26 @@ def main():
                 b = rng.uniform(0, 2 * math.pi)
                 dx, dy = vx - d * math.cos(b), vy - d * math.sin(b)
                 yaw = math.atan2(vy - dy, vx - dx)
-                pitch = -math.atan2(args.alt, max(d, 1e-3))          # aim the camera at the victim
-                c.simSetVehiclePose(airsim.Pose(airsim.Vector3r(dx, dy, gz - args.alt),
+                pitch = -math.atan2(alt, max(d, 1e-3))               # aim the camera at the victim
+                c.simSetVehiclePose(airsim.Pose(airsim.Vector3r(dx, dy, gz - alt),
                                                 airsim.to_quaternion(0, 0, yaw)), True, DRONE)
                 c.simSetCameraPose(CAM, airsim.Pose(airsim.Vector3r(0, 0, 0), airsim.to_quaternion(pitch, 0, 0)),
                                    vehicle_name=DRONE)
-                time.sleep(0.6)
+                time.sleep(0.5)
+                grab(c)                                            # discard: first frame after a move can be stale
                 img, seg, ir = grab(c)
+                p = c.simGetVehiclePose(DRONE).position          # actual pose (teleport + hover drift)
+                dx, dy, d_true = p.x_val, p.y_val, math.hypot(vx - p.x_val, vy - p.y_val)
                 stem = f"{name}_e{ep:02d}_d{int(d):02d}"
                 hot_d = min((math.hypot(h["x"] - dx, h["y"] - dy) for h in info["hot_spots"]), default=None)
-                meta = {"scenario": name, "episode": ep, "distance_m": d, "altitude_m": args.alt,
+                meta = {"scenario": name, "episode": ep, "distance_m": round(d_true, 2), "distance_target_m": d,
+                        "altitude_m": round(gz - p.z_val, 2),
                         "camera_pitch_deg": math.degrees(pitch), "victim_pose": v["pose"],
                         "occlusion": v["occlusion_target"], "victim_seg_id": v["seg_id"],
                         "hotspot_distance_m": hot_d, "fog_density": info["fog_density"],
                         "id_color_map": {str(v["seg_id"]): colours.get(v["seg_id"])} if v["seg_id"] in colours else {}}
                 save_sample(folder, stem, img, seg, ir, meta)
-                rows.append({"frame": stem, "distance_m": d, "occlusion": v["occlusion_target"],
+                rows.append({"frame": stem, "distance_m": round(d_true, 2), "occlusion": v["occlusion_target"],
                              "hotspot_distance_m": "" if hot_d is None else round(hot_d, 2)})
             print(f"  {name} episode {ep + 1}/{args.episodes}: {len(rows)} frames, {time.time() - t0:.0f}s")
         save_id_color_map(folder, colours)
@@ -130,7 +139,7 @@ def main():
             w.writeheader()
             w.writerows(rows)
         (folder / "capture_info.json").write_text(json.dumps(
-            {"scenario": name, "episodes": args.episodes, "distances_m": args.distances, "altitude_m": args.alt,
+            {"scenario": name, "episodes": args.episodes, "distances_m": args.distances, "altitude_m": alt,
              "seed": args.seed, "frames": len(rows), "victim_colours": colours}, indent=2))
         print(f"{name}: {len(rows)} frames -> {folder}")
     scene.set_fog(0.0)

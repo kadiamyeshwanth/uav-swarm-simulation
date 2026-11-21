@@ -51,7 +51,7 @@ from swarmsar.sim.scene import (VICTIM_SEG_ID_BASE, fog_density_for_visibility, 
 
 CAL = {"fog": {"density": [0.05, 0.1, 0.2, 0.5], "visibility_m": [400.0, 150.0, 60.0, 20.0]},
        "tree_occlusion": {"offset_m": [0.0, 1.0, 2.0, 4.0], "occlusion": [0.9, 0.7, 0.4, 0.0]},
-       "hot_spot_seg_id": 7}
+       "hot_spot_seg_id": 255, "victim_seg_id_base": 200}
 
 
 class _PoolClient:
@@ -108,14 +108,14 @@ def test_apply_scenario_follows_yaml(name):
     lo, hi = spec["victim_occlusion"]
     assert all(lo <= v["occlusion_target"] <= hi for v in info["victims"])
     for v in info["victims"]:   # the reported ID is the one actually set in the sim
-        assert c.seg[v["actor"]] == v["seg_id"] >= VICTIM_SEG_ID_BASE
+        assert c.seg[v["actor"]] == v["seg_id"] >= 200
     assert len(info["fires"]) == spec["fire_sources"]
     for f in info["fires"]:
         assert min(math.hypot(f["x"] - x, f["y"] - y) for x, y in victims) >= 25.0
     assert len(info["hot_spots"]) == spec["hot_spots"]
     for h in info["hot_spots"]:
-        assert h["seg_id"] == 7 and h["seg_id"] < VICTIM_SEG_ID_BASE
-    used_hot = sum(1 for k, v in c.seg.items() if k.startswith("ScenarioHotSpot") and v == 7)
+        assert h["seg_id"] == 255 and h["seg_id"] not in {v["seg_id"] for v in info["victims"]}
+    used_hot = sum(1 for k, v in c.seg.items() if k.startswith("ScenarioHotSpot") and v == 255)
     assert used_hot == spec["hot_spots"]
 
 
@@ -123,3 +123,30 @@ def test_unknown_scenario_rejected():
     s = SceneController(_PoolClient(), grid=_flat_grid())
     with pytest.raises(ValueError):
         s.apply_scenario("volcano", np.random.default_rng(0), victims=[(30.0, 0.0)], calibration=CAL)
+
+
+class _SunClient(_PoolClient):
+    def __init__(self):
+        super().__init__()
+        self.objects.append("DirectionalLight_1")
+        self.sun_q = None
+
+    def simGetObjectPose(self, name):
+        from swarmsar.sim.airsim_client import airsim
+        return airsim.Pose(airsim.Vector3r(0, 0, 0), airsim.to_quaternion(0, 0, 0))
+
+    def simSetObjectPose(self, name, pose, teleport=True):
+        super().simSetObjectPose(name, pose, teleport)
+        if name.startswith("DirectionalLight"):
+            self.sun_q = pose.orientation
+
+
+def test_time_of_day_rotates_the_sun():
+    from swarmsar.sim.scene import NIGHT_SUN_ELEVATION_DEG
+    c = _SunClient()
+    s = SceneController(c, grid=_flat_grid())
+    s.set_time_of_day(12.0)
+    assert abs(s.sun_elevation_deg - 45.0) < 1e-6
+    s.set_time_of_day(23.0)                       # below the horizon -> measured darkest setting
+    assert s.sun_elevation_deg == NIGHT_SUN_ELEVATION_DEG
+    assert c.tod is None                          # AirSim's simSetTimeOfDay not used when the sun is movable

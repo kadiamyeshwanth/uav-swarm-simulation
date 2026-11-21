@@ -120,17 +120,53 @@ class SceneController:
         self.client.simSetWeatherParameter(airsim.WeatherParameter.Fog, float(np.clip(density, 0, 1)))
 
     def set_time_of_day(self, hour: float, date: str = "2026-06-21") -> None:
-        """Move the sun to ``hour`` (local, 0-24) and keep it there."""
-        h = int(hour) % 24
-        m = int(round((hour - int(hour)) * 60)) % 60
-        self.client.simSetTimeOfDay(True, f"{date} {h:02d}:{m:02d}:00", True, 0.0, 60.0, False)
+        """Put the sun where it is at ``hour`` (local, 0-24).
+
+        AirSim's ``simSetTimeOfDay`` has no effect in this map (measured: identical frame
+        luminance at 12/18/20/23/02 h), so the map's Movable DirectionalLight is rotated
+        directly. Elevation from a simple solar model (latitude 45 deg, equinox); below the
+        horizon it is held at NIGHT_SUN_ELEVATION_DEG, the measured darkest setting (UE lights
+        the scene from below at steeper negative angles)."""
+        sun = self._sun()
+        if sun is None:                                  # map without a movable sun: AirSim's own API
+            h = int(hour) % 24
+            m = int(round((hour - int(hour)) * 60)) % 60
+            self.client.simSetTimeOfDay(True, f"{date} {h:02d}:{m:02d}:00", True, 0.0, 60.0, False)
+            return
+        ha = math.radians(15.0 * (hour - 12.0))          # hour angle
+        elev = math.degrees(math.asin(math.cos(math.radians(SUN_LATITUDE_DEG)) * math.cos(ha)))
+        if elev < 0:
+            elev = NIGHT_SUN_ELEVATION_DEG
+        azimuth = 180.0 + 15.0 * (hour - 12.0)           # light travels away from the sun
+        pos = self.client.simGetObjectPose(sun).position
+        self.client.simSetObjectPose(
+            sun, airsim.Pose(pos, airsim.to_quaternion(math.radians(-elev), 0.0, math.radians(azimuth))), True)
+        self.sun_elevation_deg = elev
+
+    def _sun(self) -> Optional[str]:
+        try:
+            names = self.client.simListSceneObjects("DirectionalLight.*")
+        except Exception:
+            return None
+        return names[0] if names else None
 
     # ── disaster scenarios (configs/scenarios.yaml) ─────────────────────────────────
     def _pool(self, prefix: str) -> List[str]:
-        try:
-            return sorted(self.client.simListSceneObjects(f"{prefix}_.*"))
-        except Exception:
-            return []
+        """Pool actor names (cached: the pools never change while the map runs). The RPC
+        occasionally returns an empty list, so an empty answer is retried before trusting it."""
+        cache = self.__dict__.setdefault("_pool_cache", {})
+        if cache.get(prefix):
+            return cache[prefix]
+        names: List[str] = []
+        for _ in range(3):
+            try:
+                names = sorted(self.client.simListSceneObjects(f"{prefix}_.*"))
+            except Exception:
+                names = []
+            if names:
+                break
+        cache[prefix] = names
+        return names
 
     def _park(self, names: Sequence[str]) -> None:
         for k, name in enumerate(names):
@@ -200,6 +236,11 @@ class SceneController:
         info["fog_density"] = density
 
         actors = self.place_victims_with_poses(victims, spec["victim_poses"], rng)
+        # In scenarios victims get the measured "warm" IDs (IR >= threshold); the default
+        # path without a scenario keeps VICTIM_SEG_ID_BASE.
+        base = int(cal.get("victim_seg_id_base", VICTIM_SEG_ID_BASE))
+        for k, actor in enumerate(actors):
+            self.client.simSetSegmentationObjectID(actor, base + k, True)
 
         # trees: canopy over each victim at the offset giving the drawn occlusion
         trees, used_trees = self._pool("ScenarioTree"), 0
@@ -207,9 +248,8 @@ class SceneController:
         cover = spec.get("tree_cover", "none")
         for k, ((vx, vy), actor) in enumerate(zip(victims, actors)):
             occ = float(rng.uniform(occ_lo, occ_hi)) if occ_hi > 0 else 0.0
-            # place_victims tags the k-th placed victim with VICTIM_SEG_ID_BASE + k
             rec = {"actor": actor, "x": vx, "y": vy, "pose": actor.rsplit("_", 1)[-1],
-                   "occlusion_target": occ, "seg_id": VICTIM_SEG_ID_BASE + k}
+                   "occlusion_target": occ, "seg_id": base + k}
             if occ > 0 and used_trees < len(trees):
                 off = tree_offset_for_occlusion(occ, cal)
                 a = rng.uniform(0, 2 * math.pi)
@@ -277,6 +317,9 @@ CLEAR_VISIBILITY_M = 2000.0           # scenarios.yaml uses 2000 m for "no haze"
 FIRE_MIN_VICTIM_DIST_M = 25.0         # scenarios.yaml: fire >= 25 m from any victim
 HOT_SPOT_MIN_VICTIM_DIST_M = 10.0
 AROUND_TREE_DIST_M = (4.0, 9.0)       # extra trees near each victim (dense / sparse cover)
+FOREST_CLEARANCE_M = 10.0             # forest capture flies this far above the measured tree top
+SUN_LATITUDE_DEG = 45.0
+NIGHT_SUN_ELEVATION_DEG = -5.0        # measured darkest sun setting in SwarmSAR_Mountain (mean lum 3.6)
 CALIBRATION_PATH = Path(__file__).resolve().parents[2] / "unreal" / "maps" / "scenario_calibration.json"
 
 
