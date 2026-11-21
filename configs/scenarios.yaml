@@ -1,0 +1,72 @@
+# SwarmSAR disaster scenarios: the single source of truth for every component
+# (Unreal scene presets, audio synthesis, FastEnv, evaluation).
+# Design and rationale: configs/SCENARIOS.md
+#
+# Units: visibility in metres (meteorological visibility, 5 % contrast threshold),
+# noise in dB SPL at the drone (background only, excluding the drone's own rotors),
+# light as local solar hour (AirSim simSetTimeOfDay), occlusion as the fraction of
+# each victim's body hidden from a camera directly above (0 = fully visible).
+#
+# "clear" reproduces the setup used for the first training run (2026-11-21) exactly.
+# It must stay unchanged so those results remain valid.
+
+scenarios:
+  clear:
+    description: Open mountain valley, daylight, no disaster effects (baseline).
+    visibility_m: 2000          # effectively unlimited for a 25-60 m search altitude
+    time_of_day_h: 12.0
+    background_noise_db: 40     # quiet outdoor
+    background_noise_type: wind
+    victim_occlusion: [0.0, 0.0]
+    victim_poses: [standing, lying]
+    tree_cover: none
+    fire_sources: 0
+    hot_spots: 0                # non-human thermal sources (false-alarm candidates)
+
+  forest:
+    description: Lost hiker in woodland; trees hide victims from the camera, voice still carries.
+    visibility_m: 2000
+    time_of_day_h: 15.0
+    background_noise_db: 45     # wind in canopy, birds
+    background_noise_type: wind_foliage
+    victim_occlusion: [0.3, 0.8]   # uniform per victim: canopy over the victim
+    victim_poses: [standing, sitting, lying]
+    tree_cover: dense           # trees placed over and around every victim
+    fire_sources: 0
+    hot_spots: 0
+
+  smoke:
+    description: Heavy smoke drifting over the search area (e.g. downwind of a fire); camera badly degraded.
+    visibility_m: 30            # dense smoke; RGB recall expected to collapse beyond ~this range
+    time_of_day_h: 12.0
+    background_noise_db: 55     # wind, distant fire, emergency activity
+    background_noise_type: wind_distant_fire
+    victim_occlusion: [0.0, 0.2]
+    victim_poses: [standing, lying]
+    tree_cover: sparse
+    fire_sources: 0
+    hot_spots: 2
+
+  night:
+    description: Search continues after dark; RGB camera nearly useless, thermal unaffected.
+    visibility_m: 2000
+    time_of_day_h: 23.0         # sun below horizon, no artificial light
+    background_noise_db: 35     # quiet night
+    background_noise_type: wind
+    victim_occlusion: [0.0, 0.3]
+    victim_poses: [standing, sitting, lying]
+    tree_cover: sparse
+    fire_sources: 0
+    hot_spots: 1
+
+  fire:
+    description: Active wildfire nearby; smoke, loud fire noise, and hot ground that confuses the thermal camera.
+    visibility_m: 60            # lighter smoke than "smoke", plus visible flames
+    time_of_day_h: 17.0
+    background_noise_db: 70     # fire crackle and roar, strong wind
+    background_noise_type: fire_crackle
+    victim_occlusion: [0.0, 0.4]
+    victim_poses: [standing, sitting, lying]
+    tree_cover: sparse
+    fire_sources: 6             # flame + smoke emitters at random ground points >= 25 m from any victim
+    hot_spots: 8                # burnt ground / embers, hot in the infrared image (thermal false alarms)
