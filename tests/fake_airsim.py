@@ -78,8 +78,13 @@ class FakeAirSimClient:
         return SimpleNamespace(kinematics_estimated=kin)
 
     def simGetCollisionInfo(self, vehicle_name):
-        hit = self.collide_next.pop(vehicle_name, False)
-        return SimpleNamespace(has_collided=hit)
+        # Like AirSim: the last contact persists (has_collided stays True) and each new
+        # contact gets a newer time_stamp.
+        stamps = self.__dict__.setdefault("_collision_ts", {})
+        if self.collide_next.pop(vehicle_name, False):
+            stamps[vehicle_name] = max(stamps.values(), default=0) + 1
+        ts = stamps.get(vehicle_name, 0)
+        return SimpleNamespace(has_collided=ts > 0, time_stamp=ts)
 
     def simSetVehiclePose(self, pose, ignore_collision, vehicle_name):
         pos = pose.position

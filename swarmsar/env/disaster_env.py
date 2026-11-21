@@ -174,6 +174,7 @@ class DisasterEnv:
         self._patrol_r       = {d: 10.0 for d in ids}
         self._patrol_dir     = {d: 1 for d in ids}
         self.collision_count = {d: 0 for d in ids}
+        self._last_collision_ts: Dict[str, int] = {}
         self.delegation_events = 0
         self.rescue_log: List[dict] = []
 
@@ -278,6 +279,13 @@ class DisasterEnv:
         for f in futures:
             f.join()
 
+        # Ignore contacts from spawning/takeoff: only collisions after this point count.
+        self._last_collision_ts = {}
+        for drone in self.drone_ids:
+            try:
+                self._last_collision_ts[drone] = self.client.simGetCollisionInfo(vehicle_name=drone).time_stamp
+            except Exception:
+                self._last_collision_ts[drone] = 0
         self._draw_victims()
         print(f"[DisasterEnv] Swarm airborne. {len(self.victims)} victims placed.")
         return self._get_obs()
@@ -350,7 +358,13 @@ class DisasterEnv:
 
             self._update_coverage_map(pos[0], pos[1])
             collision = self._call_airsim(self.client.simGetCollisionInfo, vehicle_name=drone)
-            is_collision = bool(collision.has_collided) and self._recovering[drone] == 0
+            # has_collided stays set after any contact (including settling on the ground at
+            # spawn); only a newer time_stamp is a new collision.
+            new_contact = bool(collision.has_collided) and \
+                collision.time_stamp > self._last_collision_ts.get(drone, 0)
+            if new_contact:
+                self._last_collision_ts[drone] = collision.time_stamp
+            is_collision = new_contact and self._recovering[drone] == 0
             if is_collision:
                 self._handle_collision(drone)
 

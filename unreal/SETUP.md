@@ -99,12 +99,52 @@ Result with the 5-drone settings (2026-11-21):
 - Map loads in ~28 s, `Game class is 'AirSimGameMode'`, RPC on 41451.
 - `listVehicles()` → Drone1..Drone5; takeoff + climb to 30 m works; Scene (1920×1080) and Segmentation images return. Screenshot: `unreal/screenshots/mountain01_scene.png`.
 - The Python client needs the msgpack 1.x shim: `import swarmsar.sim.airsim_client` before using `airsim`.
-- **Known issue:** Mountain_01 has no PlayerStart, so drones spawn at the world origin, ~261 m above the ground, fall, and log a collision. Fix: place a PlayerStart on the terrain (next step).
+- Mountain_01 has no PlayerStart, so drones spawn ~261 m above the ground and fall. Fixed in the SwarmSAR map (section 8).
 
-## 8. Remaining WP-1 steps
+## 8. SwarmSAR_Mountain map ✅
 
-- Open a Landscapes Pack mountain map, scatter Open World Demo Collection trees, set PlayerStart, save as the SwarmSAR map.
-- Add Mixamo human models (standing, lying, waving, partly hidden) with segmentation IDs for ground-truth boxes and the infrared/thermal camera.
-- Enable weather (fog, dust) and time-of-day control.
-- `swarmsar/env/disaster_env.py` still hardcodes `DRONE_IDS = Drone1..Drone5`; read the IDs from `getSettingsString()` so the 1/3/7/10 templates work.
-- Package a standalone build to `D:\SwarmSARBuild` for experiments.
+Built by two editor scripts from `/Game/LandscapePackOne/Maps/Mountain_01`:
+
+```powershell
+$uproject = "D:\UnrealProjects\SwarmSARMountains\SwarmSARMountains.uproject"
+& "D:\Epic\UE_4.27\Engine\Binaries\Win64\UE4Editor.exe" $uproject -ExecCmds="py E:/project/uav_swarm_simulation/unreal/scripts/build_swarmsar_map.py"
+& "D:\Epic\UE_4.27\Engine\Binaries\Win64\UE4Editor.exe" $uproject -ExecCmds="py E:/project/uav_swarm_simulation/unreal/scripts/add_victims.py"
+```
+
+- `build_swarmsar_map.py`: picks the flattest spot near the centre (valley floor, UE (−80 m, 400 m, −317 m)) and puts the PlayerStart there; scatters 1,503 Scots pines/stumps in 28 forest patches plus scattered trees and 348 rocks (Open World Demo Collection) over a 2.4 × 2.4 km area, avoiding slopes > 32° and a 60 m clear zone around the base; saves `/Game/SwarmSAR/Maps/SwarmSAR_Mountain`; writes `unreal/maps/swarmsar_mountain_meta.json` (121 × 121 ground-height grid, 20 m step, AirSim NED relative to the PlayerStart). Deterministic (seed 20261121).
+- `add_victims.py`: 10 UE mannequins (`Victim_00_standing` … `Victim_09_lying`, from the engine's Third-Person template, copied to `/Game/Mannequin`).
+- Run the scripts **inside the editor** (`-ExecCmds="py ..."`), not as a `-run=pythonscript -nullrhi` commandlet: spawning in the commandlet was extremely slow.
+- HillTree_02 / HillTree_Tall_02 are left out: their first-use mesh build took > 20 min.
+- **RAM:** the editor needs ~5–6 GB free for this map. With less, the first-use mesh/texture builds swap for an hour or crash (the laptop has 15.7 GB; keep parallel training to ≤ 3 processes).
+
+Python side (`swarmsar/sim/scene.py`, used by `DisasterEnv.reset()`):
+
+- Victims are sampled on the valley floor (ground within ±4 m of the base; the slopes rise to +20 m within 120 m and +127 m within 500 m) and the mannequins are moved there with `simSetObjectPose`; victim *k* gets segmentation ID 100 + *k*, everything else is 0. Unused mannequins are parked 3 km away.
+- `scene.set_fog(0..1)`, `scene.set_time_of_day(hour)`.
+- Collisions: AirSim keeps `has_collided` set after the drones settle onto the ground at spawn, so the env counts a collision only when `time_stamp` is newer than the last one seen (baseline taken after takeoff).
+
+## 9. Packaged demo build ✅
+
+```powershell
+& "D:\Epic\UE_4.27\Engine\Build\BatchFiles\RunUAT.bat" BuildCookRun "-project=D:\UnrealProjects\SwarmSARMountains\SwarmSARMountains.uproject" -noP4 -platform=Win64 -clientconfig=Development -build -cook "-map=/Game/SwarmSAR/Maps/SwarmSAR_Mountain" -stage -pak -archive "-archivedirectory=D:\SwarmSARBuild" -utf8output -unattended
+```
+
+- Output: `D:\SwarmSARBuild\WindowsNoEditor\SwarmSARMountains.exe` (1.6 GB). `Config/DefaultEngine.ini` sets `GameDefaultMap` to SwarmSAR_Mountain.
+- `Config/DefaultGame.ini` needs `+DirectoriesToAlwaysCook=(Path="/AirSim")`: AirSim loads `BP_FlyingPawn` by path, so without it the packaged game fails at startup ("Failed to load asset class").
+- Clear `NoDefaultCurrentDirectoryInExePath` before `RunUAT.bat` (same reason as section 2).
+
+**Launch the demo** with an explicit settings file:
+
+```powershell
+powershell -File scripts\launch_demo.ps1 -Drones 5
+```
+
+AirSim otherwise reads `settings.json` from the Windows *Documents* known folder, which on this laptop is redirected to **OneDrive** (`C:\Users\kadia\OneDrive\Documents\Airsim\settings.json`, an old March file), not `C:\Users\kadia\Documents\AirSim`.
+
+Live check on the packaged build (2026-11-21): `DisasterEnv` reset places the mannequins at the sampled victim positions (exact), the segmentation camera sees the tagged victim, a 40-step mission ran with 0 collisions and one rescue confirmed (3.6 m localisation error). Sim runs at ~0.3× real time while 3 training processes share the CPU.
+
+## 10. Remaining WP-1 steps
+
+- Per-camera capture sizes from the settings templates are not applied (Scene comes back 1920×1080, Segmentation 256×144).
+- Sun: the default time of day gives strong glare; demos call `scene.set_time_of_day(12)`.
+- Mixamo poses (waving, partly hidden) and dust are dropped for the Monday deadline.
