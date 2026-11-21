@@ -34,4 +34,4 @@ SwarmSAR is evaluated in five scenarios defined in [`scenarios.yaml`](scenarios.
 - **Fire and smoke particles:** Unreal Starter Content (`P_Fire`, `P_Smoke`), shipped with the engine as a feature pack.
 - **Darkness:** `simSetTimeOfDay`.
 - **Smoke haze:** `simSetWeatherParameter` (Fog), with density mapped to `visibility_m` by a measured calibration curve.
-- **Victims:** UE mannequins for now. Realistic humans (Mixamo) are a separate, later step that needs the owner's Adobe account.
+- **Victims:** UE mannequins in standing and lying poses for now. Realistic humans and more poses (sitting, waving) need Mixamo, a separate later step that needs the owner's Adobe account.
