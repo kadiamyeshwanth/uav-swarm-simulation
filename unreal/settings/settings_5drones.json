@@ -1,0 +1,92 @@
+{
+  "SettingsVersion": 1.2,
+  "SimMode": "Multirotor",
+  "ClockSpeed": 1.0,
+  "ViewMode": "SpringArmChase",
+  "LocalHostIp": "127.0.0.1",
+  "RpcLibServerPort": 41451,
+  "CameraDefaults": {
+    "CaptureSettings": [
+      {
+        "ImageType": 0,
+        "Width": 1280,
+        "Height": 720,
+        "FOV_Degrees": 90,
+        "AutoExposureSpeed": 100,
+        "MotionBlurAmount": 0
+      }
+    ]
+  },
+  "Vehicles": {
+    "Drone1": {
+      "VehicleType": "SimpleFlight",
+      "X": 0, "Y": 0, "Z": 0, "Yaw": 0,
+      "DefaultVehicleState": "Armed",
+      "AutoCreate": true,
+      "EnableCollisions": true,
+      "AllowAPIAlways": true,
+      "Sensors": {
+        "Barometer": { "SensorType": 1, "Enabled": true },
+        "ImuSensor1": { "SensorType": 2, "Enabled": true },
+        "GpsSensor1": { "SensorType": 3, "Enabled": true }
+      },
+      "Cameras": { "0": { "CameraName": "0", "X": 0.5, "Y": 0.0, "Z": 0.0 } }
+    },
+    "Drone2": {
+      "VehicleType": "SimpleFlight",
+      "X": 0, "Y": 3, "Z": 0, "Yaw": 0,
+      "DefaultVehicleState": "Armed",
+      "AutoCreate": true,
+      "EnableCollisions": true,
+      "AllowAPIAlways": true,
+      "Sensors": {
+        "Barometer": { "SensorType": 1, "Enabled": true },
+        "ImuSensor1": { "SensorType": 2, "Enabled": true },
+        "GpsSensor1": { "SensorType": 3, "Enabled": true }
+      },
+      "Cameras": { "0": { "CameraName": "0", "X": 0.5, "Y": 0.0, "Z": 0.0 } }
+    },
+    "Drone3": {
+      "VehicleType": "SimpleFlight",
+      "X": 0, "Y": 6, "Z": 0, "Yaw": 0,
+      "DefaultVehicleState": "Armed",
+      "AutoCreate": true,
+      "EnableCollisions": true,
+      "AllowAPIAlways": true,
+      "Sensors": {
+        "Barometer": { "SensorType": 1, "Enabled": true },
+        "ImuSensor1": { "SensorType": 2, "Enabled": true },
+        "GpsSensor1": { "SensorType": 3, "Enabled": true }
+      },
+      "Cameras": { "0": { "CameraName": "0", "X": 0.5, "Y": 0.0, "Z": 0.0 } }
+    },
+    "Drone4": {
+      "VehicleType": "SimpleFlight",
+      "X": 0, "Y": 9, "Z": 0, "Yaw": 0,
+      "DefaultVehicleState": "Armed",
+      "AutoCreate": true,
+      "EnableCollisions": true,
+      "AllowAPIAlways": true,
+      "Sensors": {
+        "Barometer": { "SensorType": 1, "Enabled": true },
+        "ImuSensor1": { "SensorType": 2, "Enabled": true },
+        "GpsSensor1": { "SensorType": 3, "Enabled": true }
+      },
+      "Cameras": { "0": { "CameraName": "0", "X": 0.5, "Y": 0.0, "Z": 0.0 } }
+    },
+    "Drone5": {
+      "VehicleType": "SimpleFlight",
+      "X": 0, "Y": 12, "Z": 0, "Yaw": 0,
+      "DefaultVehicleState": "Armed",
+      "AutoCreate": true,
+      "EnableCollisions": true,
+      "AllowAPIAlways": true,
+      "Sensors": {
+        "Barometer": { "SensorType": 1, "Enabled": true },
+        "ImuSensor1": { "SensorType": 2, "Enabled": true },
+        "GpsSensor1": { "SensorType": 3, "Enabled": true }
+      },
+      "Cameras": { "0": { "CameraName": "0", "X": 0.5, "Y": 0.0, "Z": 0.0 } }
+    }
+  }
+}
