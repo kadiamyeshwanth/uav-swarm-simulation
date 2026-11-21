@@ -1,6 +1,7 @@
 """Every module imports, the dashboard API answers, and (optionally) live AirSim works."""
 
 import importlib
+import os
 import json
 import pkgutil
 import socket
@@ -42,8 +43,14 @@ def _airsim_up(port=41451) -> bool:
         return False
 
 
+_LIVE_OPT_IN = os.environ.get("SWARMSAR_LIVE_TESTS") == "1"
+
+
+# Opt-in: this test resets whatever simulator is listening and flies its drones, so it must
+# never hijack an AirSim run someone else started. Enable with SWARMSAR_LIVE_TESTS=1.
 @pytest.mark.airsim
-@pytest.mark.skipif(not _airsim_up(), reason="AirSim is not running on 127.0.0.1:41451")
+@pytest.mark.skipif(not _LIVE_OPT_IN, reason="live AirSim test is opt-in: set SWARMSAR_LIVE_TESTS=1")
+@pytest.mark.skipif(_LIVE_OPT_IN and not _airsim_up(), reason="AirSim is not running on 127.0.0.1:41451")
 def test_live_airsim_reset_and_step():
     import numpy as np
 
