@@ -210,7 +210,7 @@ class YoloDetector:
             meta = {
                 "timestamp_utc":    ts,
                 "drone_id":         drone_id,
-                "algorithm":        "YOLOv3-COCO-simulation",
+                "algorithm":        getattr(self, "ALGORITHM_NAME", "YOLOv3-COCO-simulation"),
                 "confidence":       round(confidence, 4),
                 "threshold":        self.confidence_threshold,
                 "confirmed":        confidence >= self.confidence_threshold,
