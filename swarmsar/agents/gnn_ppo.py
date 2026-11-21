@@ -1,4 +1,9 @@
 """
+LEGACY — superseded by ``swarmsar.agents.ppo`` (WP-4). ``UnifiedGNNPPOAgent`` is kept only
+because older code imports it (swarmsar/ui/mission_control.py). It does not train
+(update() never updates the weights, and the graph node features are all zeros).
+Use ``scripts/train.py`` / ``swarmsar.agents.ppo.SwarmPolicy`` instead.
+
 ================================================================================
 UNIFIED GNN-PPO AGENT FOR COOPERATIVE MULTI-UAV SWARM
 ================================================================================

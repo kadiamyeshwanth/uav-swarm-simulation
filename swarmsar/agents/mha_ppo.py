@@ -1,4 +1,9 @@
 """
+LEGACY — superseded by ``swarmsar.agents.ppo`` (WP-4). ``SwarmPPOAgent`` is kept only
+because older code imports it (scripts/train_mha.py). It does not train
+(Monte-Carlo returns, no GAE, attention over a length-1 sequence, 5 agents hard-coded).
+Use ``scripts/train.py`` / ``swarmsar.agents.ppo.SwarmPolicy`` instead.
+
 MHA-GNN Policy for 5-Drone Disaster Rescue Swarm
 ==================================================
 Architecture (based on Ahmmed et al. 2025 + BTP-RL-Airsim reference):

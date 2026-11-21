@@ -1,0 +1,130 @@
+"""Evaluate methods in FastEnv and write per-episode metrics (PROJECT_PLAN §6).
+
+    python scripts/evaluate.py --config configs/eval_main.yaml
+    python scripts/evaluate.py --config configs/eval_main.yaml --methods lawnmower greedy --episodes 5
+
+Every method sees the same episode seeds (seed_base … seed_base+episodes−1), so
+victim placements and initial batteries are paired across methods. Learned
+methods are evaluated from frozen checkpoints (final.pt of every training seed
+matching the glob; the newest ckpt_*.pt if a run has not finished yet — the
+checkpoint used is recorded in every row), acting deterministically.
+
+Output: <out>/episodes.csv (one row per method × train seed × swarm size ×
+episode) and <out>/eval_config.yaml.
+"""
+
+from __future__ import annotations
+
+import argparse
+import glob
+import subprocess
+import sys
+from concurrent.futures import ProcessPoolExecutor
+from pathlib import Path
+
+import pandas as pd
+import yaml
+
+sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
+
+from swarmsar import paths  # noqa: E402
+
+
+def resolve_checkpoints(pattern: str) -> list:
+    """final.pt per run dir if present, else the newest ckpt_*.pt."""
+    pattern = str(paths.REPO_ROOT / pattern) if not Path(pattern).is_absolute() else pattern
+    run_dirs = sorted({Path(p).parent for p in glob.glob(pattern.replace("final.pt", "*.pt"))})
+    out = []
+    for d in run_dirs:
+        if "_smoke" in d.name:
+            continue
+        final = d / "final.pt"
+        ck = final if final.exists() else max(d.glob("ckpt_*.pt"), default=None)
+        if ck is not None:
+            out.append(ck)
+    return out
+
+
+def _job(args):
+    import torch
+
+    torch.set_num_threads(1)
+    from swarmsar.env.fast_env import FastEnv
+    from swarmsar.evaluation import env_config_for, make_method, run_episode
+
+    name, base, ckpt, train_seed, env_cfg, env_over, n, seeds = args
+    method = make_method(base, checkpoint=ckpt, seed=0)
+    env = FastEnv(env_config_for(method, env_cfg, {**(env_over or {}), "n_drones": n}))
+    rows = []
+    for s in seeds:
+        m = run_episode(env, method, s)
+        rows.append({"method": name, "train_seed": train_seed, "checkpoint": ckpt or "", **m})
+    return rows
+
+
+def main() -> None:
+    ap = argparse.ArgumentParser(description=__doc__.splitlines()[0])
+    ap.add_argument("--config", required=True)
+    ap.add_argument("--methods", nargs="*", default=None, help="subset of method names")
+    ap.add_argument("--episodes", type=int, default=None)
+    ap.add_argument("--n-drones", type=int, nargs="*", default=None)
+    ap.add_argument("--out", default=None)
+    ap.add_argument("--workers", type=int, default=6)
+    args = ap.parse_args()
+
+    cfg = yaml.safe_load(Path(args.config).read_text(encoding="utf-8"))
+    episodes = args.episodes or cfg.get("episodes", 30)
+    seeds = list(range(cfg.get("seed_base", 1000), cfg.get("seed_base", 1000) + episodes))
+    sizes = args.n_drones or cfg.get("n_drones", [5])
+    out = Path(args.out or paths.REPO_ROOT / cfg.get("out", "outputs/eval/main"))
+    out.mkdir(parents=True, exist_ok=True)
+
+    jobs = []
+    used = []
+    for m in cfg["methods"]:
+        name = m["name"]
+        if args.methods and name not in args.methods:
+            continue
+        base = m.get("type", name)
+        if "checkpoints" in m:
+            cks = resolve_checkpoints(m["checkpoints"])
+            if not cks:
+                print(f"[eval] {name}: no checkpoints match {m['checkpoints']}, skipped")
+                continue
+            entries = []
+            for ck in cks:
+                tseed = yaml.safe_load((ck.parent / "config.yaml").read_text(encoding="utf-8")).get("seed")
+                entries.append((str(ck), tseed))
+        else:
+            entries = [(None, "")]
+        for ck, tseed in entries:
+            used.append({"method": name, "checkpoint": ck, "train_seed": tseed})
+            for n in sizes:
+                jobs.append((name, "ppo" if ck else base, ck, tseed, cfg["env"], m.get("env"), n, seeds))
+
+    print(f"[eval] {len(jobs)} jobs × {episodes} episodes → {out}", flush=True)
+    rows = []
+    with ProcessPoolExecutor(max_workers=args.workers) as ex:
+        for r in ex.map(_job, jobs):
+            rows += r
+            print(f"[eval] {r[0]['method']:>16} n={r[0]['n_drones']:>2} seed={r[0]['train_seed']!s:>2}: "
+                  f"success {pd.DataFrame(r)['rescue_success_rate'].mean():.3f}, "
+                  f"t_all {pd.DataFrame(r)['time_to_all_rescued_s'].mean():.1f}s", flush=True)
+    df = pd.DataFrame(rows)
+    path = out / "episodes.csv"
+    if args.methods and path.exists():   # partial re-run: replace only those methods
+        old = pd.read_csv(path)
+        df = pd.concat([old[~old["method"].isin(args.methods)], df], ignore_index=True)
+    df.to_csv(path, index=False)
+    try:
+        commit = subprocess.check_output(["git", "rev-parse", "HEAD"], cwd=paths.REPO_ROOT, text=True).strip()
+    except Exception:
+        commit = "unknown"
+    (out / "eval_config.yaml").write_text(yaml.safe_dump(
+        {**cfg, "episodes": episodes, "seeds": seeds, "n_drones": sizes, "checkpoints_used": used,
+         "git_commit": commit, "command": " ".join(sys.argv)}, sort_keys=False), encoding="utf-8")
+    print(f"[eval] wrote {len(df)} rows → {path}")
+
+
+if __name__ == "__main__":
+    main()
