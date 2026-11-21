@@ -55,6 +55,7 @@ from swarmsar.perception.vision.simulated_detector import YoloDetector
 from swarmsar.reporting.rescue_package import RescuePackageManager
 from swarmsar.sim import frames
 from swarmsar.sim.airsim_client import airsim, connect
+from swarmsar.sim.scene import SceneController, sample_ground_positions
 
 
 class SearchState(IntEnum):
@@ -143,6 +144,10 @@ class DisasterEnv:
         print(f"[DisasterEnv] Drones: {self.drone_ids}")
         self.spawn = frames.spawn_offsets_from_settings_string(settings_text, self.drone_ids)
         print(f"[DisasterEnv] Spawn offsets (world NED): {self.spawn}")
+
+        self.scene = SceneController(self.client)
+        self.victim_actors: List[str] = []
+        print(f"[DisasterEnv] Victim actors in map: {len(self.scene.victim_actors)}")
 
         self.sensors: Dict[str, SwarmSensorSuite] = {
             d: SwarmSensorSuite(self.client, d, lidar_name=lidar_name) for d in self.drone_ids
@@ -243,8 +248,12 @@ class DisasterEnv:
 
         self.rescued_indices = []
         self.victims = []
+        if self.scene.available:
+            # SwarmSAR_Mountain: victims on the valley floor, real mannequins moved there
+            self.victims = sample_ground_positions(self.scene.grid, self.NUM_VICTIMS,
+                                                   self.VICTIM_RADIUS, self.rng)
         r_min, r_max = self.VICTIM_RADIUS
-        for _ in range(self.NUM_VICTIMS):
+        while len(self.victims) < self.NUM_VICTIMS:
             dist = self.rng.uniform(r_min, r_max)
             angle = self.rng.uniform(0, 2 * math.pi)
             self.victims.append((dist * math.cos(angle), dist * math.sin(angle)))
@@ -252,6 +261,7 @@ class DisasterEnv:
 
         self.client.reset()
         time.sleep(0.5)
+        self.victim_actors = self.scene.place_victims(self.victims, self.rng)
         for drone in self.drone_ids:
             self.client.enableApiControl(True, vehicle_name=drone)
 
