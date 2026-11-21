@@ -24,6 +24,13 @@ the geometry (delays, spreading, mic errors), caller loudness and sensor
 noise are drawn fresh for every block. ``scripts/eval_audio.py`` uses fully
 fresh synthesis per trial.
 
+Scenarios (``scenario=``, see ``configs/scenarios.yaml`` and
+``background.py``): diffuse / multi-directional background noise (wind,
+foliage, distant fire, fire crackle) is added at the scenario's dB SPL. The
+SPL reference is a shout of 88 dB SPL at 1 m (= ``amp_1m``). ``None``,
+``"clear"`` and scenarios no louder than clear (``"night"``) add nothing and
+reproduce the baseline output bit for bit for the same seed.
+
 Previous versions returned ``truth + Gaussian noise``; ``noise_std_deg`` is
 kept in the signature for compatibility but no longer used: the DoA error
 now emerges from the signal processing.
@@ -38,6 +45,7 @@ from typing import List, Optional, Tuple
 import numpy as np
 
 from .doa import MusicDoA
+from .background import added_background_power, background_noise, load_scenario
 from .pipeline import analyze
 from .signals import (FS, HOVER_ROTOR_HZ, MIC_SIDE, N_MICS, Source, ego_block,
                       render_block, speech_block, synthesize_scene)
@@ -48,6 +56,7 @@ EGO_POWER = 1.0
 WHITE_POWER = 0.1
 SPEECH_BANK = 64                 # pre-synthesised 0.512 s speech blocks
 EGO_BANK = 16                    # pre-synthesised ego-noise blocks (hover +- 5 % rotor speed)
+BACKGROUND_BANK = 16             # pre-synthesised background blocks (scenarios louder than clear)
 SOURCE_CUTOFF = 1.5              # x acoustic_radius; beyond, SNR < radius SNR - 3.5 dB: skipped for speed
 
 
@@ -79,7 +88,13 @@ class AudioSimulator:
 
     def __init__(self, acoustic_radius: float = 60.0, noise_std_deg: float = 5.0,
                  snr_at_radius_db: float = -3.0, method: str = "gevd",
-                 seed: Optional[int] = None, block_samples: int = BLOCK_SAMPLES):
+                 seed: Optional[int] = None, block_samples: int = BLOCK_SAMPLES,
+                 scenario: Optional[str] = None, fresh_synthesis: bool = False):
+        """
+        scenario : name in configs/scenarios.yaml; None == "clear" (baseline).
+        fresh_synthesis : synthesise every block from scratch instead of
+            drawing waveforms from the banks (slower; used by the evaluation).
+        """
         self.acoustic_radius = float(acoustic_radius)
         self.noise_std_deg = noise_std_deg            # unused, kept for API compatibility
         self.snr_at_radius_db = snr_at_radius_db
@@ -100,6 +115,24 @@ class AudioSimulator:
         self._speech_bank = [speech_block(n, FS, self.rng) for _ in range(SPEECH_BANK)]
         self._ego_rotor = HOVER_ROTOR_HZ * (1 + 0.05 * self.rng.standard_normal(EGO_BANK))
         self._ego_bank = [ego_block(n, FS, self.rng, r, EGO_POWER) for r in self._ego_rotor]
+
+        # Scenario background. Drawn after the baseline banks and only when the
+        # scenario is louder than clear, so the baseline RNG stream is untouched.
+        self.scenario = scenario or "clear"
+        self.fresh_synthesis = fresh_synthesis
+        self.background_type: Optional[str] = None
+        self.background_power = 0.0
+        if scenario is not None:
+            cfg = load_scenario(scenario)
+            self.background_type = cfg["background_noise_type"]
+            self.background_power = added_background_power(scenario, self.amp_1m)
+        self._bg_bank: List[np.ndarray] = []
+        if self.background_power > 0 and not fresh_synthesis:
+            self._bg_bank = [background_noise(n, self.background_type, self.background_power, self.rng)
+                             for _ in range(BACKGROUND_BANK)]
+        # Evaluation only (never read by the pipeline): speech-present mask of
+        # the nearest source in the last block, for VAD precision/recall.
+        self.last_truth_active: Optional[np.ndarray] = None
 
         self.survivor_positions: List[Tuple[float, float]] = []
         self._last_frame: Optional[AudioFrame] = None
@@ -193,12 +226,16 @@ class AudioSimulator:
 
     # ── internals ───────────────────────────────────────────────────────────
     def _run(self, ux: float, uy: float, yaw: float, rotor_hz: Optional[float]) -> AudioFrame:
-        if rotor_hz is None:
+        n = self.block_samples
+        if rotor_hz is None and self.fresh_synthesis:
+            rhz = float(HOVER_ROTOR_HZ * (1 + 0.05 * self.rng.standard_normal()))
+            ego = ego_block(n, FS, self.rng, rhz, EGO_POWER)
+        elif rotor_hz is None:
             k = int(self.rng.integers(EGO_BANK))
             rhz, ego = float(self._ego_rotor[k]), self._ego_bank[k]
         else:
             rhz, ego = float(rotor_hz), ego_block(self.block_samples, FS, self.rng, rotor_hz, EGO_POWER)
-        sources, specs = [], []
+        sources, specs, masks = [], [], []
         for sx, sy in self.survivor_positions:
             d = math.hypot(sx - ux, sy - uy)
             if d > SOURCE_CUTOFF * self.acoustic_radius:
@@ -206,9 +243,18 @@ class AudioSimulator:
             body_bearing = math.atan2(sy - uy, sx - ux) - yaw
             amp = self.amp_1m * 10 ** (2.0 * self.rng.standard_normal() / 20.0)
             sources.append(Source(body_bearing, max(d, 1.0), amp))
-            specs.append(self._speech_bank[int(self.rng.integers(SPEECH_BANK))][0])
+            if self.fresh_synthesis:
+                spec, mask = speech_block(n, FS, self.rng)
+            else:
+                spec, mask = self._speech_bank[int(self.rng.integers(SPEECH_BANK))]
+            specs.append(spec)
+            masks.append((d, mask))
+        self.last_truth_active = min(masks, key=lambda t: t[0])[1] if masks else np.zeros(n, bool)
 
-        x = render_block(self.block_samples, sources, specs, ego, self.rng, white_power=WHITE_POWER)
+        bg = None
+        if self.background_power > 0:
+            bg = background_noise(n, self.background_type, self.background_power, self.rng)                 if self.fresh_synthesis else self._bg_bank[int(self.rng.integers(BACKGROUND_BANK))]
+        x = render_block(n, sources, specs, ego, self.rng, white_power=WHITE_POWER, extra=bg)
         # ego-noise power grows ~ rotor_speed^4; normalise the VAD noise reference by it
         # and keep the noise covariance on the same nominal scale.
         scale = (rhz / HOVER_ROTOR_HZ) ** 4

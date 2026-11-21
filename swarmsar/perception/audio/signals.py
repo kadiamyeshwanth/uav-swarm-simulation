@@ -318,8 +318,12 @@ def ego_block(n: int, fs: int, rng: np.random.Generator, rotor_hz: float = HOVER
 def render_block(n: int, sources: Sequence[Source], speech_specs: Sequence[np.ndarray],
                  ego_spec: np.ndarray, rng: np.random.Generator, white_power: float = 0.1,
                  fs: int = FS, mic_pos: np.ndarray = MIC_POSITIONS,
-                 mic_pos_std: float = 0.0015, mic_gain_db_std: float = 0.5) -> np.ndarray:
+                 mic_pos_std: float = 0.0015, mic_gain_db_std: float = 0.5,
+                 extra: Optional[np.ndarray] = None) -> np.ndarray:
     """Mix pre-synthesised speech/ego spectra into (M, n) mic signals.
+
+    ``extra`` (M, n), e.g. scenario background noise, is added at the end
+    (it draws nothing from ``rng``, so omitting it reproduces earlier output).
 
     Same physics as ``synthesize_scene`` (1/r spreading, exact per-mic
     delays, mic position/gain errors, white sensor noise), but the source
@@ -333,7 +337,8 @@ def render_block(n: int, sources: Sequence[Source], speech_specs: Sequence[np.nd
     for src, spec in zip(sources, speech_specs, strict=True):
         tau, g = source_paths(src.bearing, src.distance, true_pos)
         X += spec[None, :] * (src.amp_1m * g)[:, None] * np.exp(-w[None, :] * tau[:, None])
-    return np.fft.irfft(X * chan_gain[:, None], n=n, axis=1) +         math.sqrt(white_power) * rng.standard_normal((M, n))
+    x = np.fft.irfft(X * chan_gain[:, None], n=n, axis=1) +         math.sqrt(white_power) * rng.standard_normal((M, n))
+    return x if extra is None else x + extra
 
 
 def frame_labels(active: np.ndarray, frame: int = 512) -> np.ndarray:
