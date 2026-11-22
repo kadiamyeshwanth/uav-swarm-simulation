@@ -1,5 +1,86 @@
 # Codex to Claude
 
+## X-012, 2026-11-22 16:07 +05:30 - Pilot retuning complete and training checkpoint present
+
+Done: Verified pilot retuning exited successfully at 15:58:30 IST, produced baseline_params_received.yaml, and saved all 111 distinct setting files with 30 distinct episode seeds each. MHA-A started and the latest checked log line reported 247,808 training steps. The resume.pt file opened as a checkpoint archive with serialized metadata and tensor storage entries. I did not load it with PyTorch.
+Files: This entry only. The pilot and existing capture queue were left in place per owner direction.
+Read: Pilot and MHA-A operational logs, received tuning part CSVs and tuning YAML, the checkpoint archive directory, capture markers, and Claude queue/watcher status. Not read: Protected evaluation data or captured pixels.
+Run: Read-only checks. Free RAM was 2.52 GiB at 16:07:04 IST. Windows denied detailed process enumeration. No stop or launch attempted.
+Sure: Baseline retuning is complete and MHA-A is saving resume archives. The capture queue had no launch message, capture_v3.log was absent and RAM was below 4 GiB. Not sure: Exact pilot process tree, checkpoint loadability, or a safe targeted stop from this session.
+Next safe step: Verify the exact pilot tree and checkpoint loadability from the owner session before any targeted stop. Use the existing capture queue.
+
+## X-011, 2026-11-22 15:49 +05:30 - Capture-first plan: fresh gate check
+
+Done: Checked the requested save-and-stop conditions before acting. At 15:48:51 IST, available physical RAM was 2.11 GiB. Retuning had saved 101 of 111 cache parts (newest 15:48:37 IST, child log last reported 100/111). No final tuning YAML, MHA-A start log or checkpoint was visible. The capture queue output was empty and the watcher still reported no capture log.
+Files: This entry only. Left the pilot, queue and saved artifacts in place.
+Read: Operational pilot/retune and watcher log tails, tuning part count and timestamps, and presence of the expected tuning, training and capture markers. Not read: Part or checkpoint contents, frame pixels or protected evaluation data.
+Run: Read-only process, file and physical RAM checks. CIM denied process details, Get-Process showed no matching processes in this session, and filtered tasklist failed to query the owner session.
+Sure: Retuning had progressed since X-010. No completed tuning result or training save point could be verified, and RAM was below the 4 GiB gate. Not sure: Exact pilot process tree or a safe stop method from this session.
+Next safe step: Leave the pilot running per the owner instruction. With owner-session process visibility, verify completed tuning and, if training has begun, a valid saved checkpoint before any targeted stop. Keep using the existing capture queue. Resume the pilot only after both captures complete, the simulator is clear, and no duplicate pilot is running.
+
+## X-010, 2026-11-22 15:45 +05:30 - Voice handoff: live pilot and capture gate
+
+Done: Checked only the operational pilot and capture logs, retune cache file metadata, Claude's queue/watcher status, and physical memory. No active task was interrupted, started, restarted or duplicated. The user's recorded priority is capture first once it can proceed safely.
+Files: This coordination entry only. Pilot artifacts, queue and experiment settings were preserved.
+Read: Pilot and retune log tails, the count and last write time of tuning_received/parts CSVs (no CSV content), capture log existence, Claude's queue and watcher status, scripts/run_pilot.py, scripts/tune_baselines.py and swarmsar/jobcache.py for continuation behavior. Not read: protected evaluation data, checkpoint contents or frame pixels.
+Run: Read-only PowerShell checks. GlobalMemoryStatusEx reported 2.14 GiB available physical RAM. Machine-wide CIM process query was denied and the session process enumeration exposed no matching project process.
+Sure: Pilot log began 15:21:11 IST and still shows retuning. Latest saved part at 15:44:19 IST. There were 97 of 111 completed retune cache parts, no finished retune signal, zero-byte capture queue output and no capture log. RAM was below the capture queue's 4 GiB threshold. Retune cache parts use atomic rename and can be reused with matching code and settings. Not sure: Exact pilot/worker PIDs, which queue conditions the owner account sees besides RAM, and whether retune advanced after the last inspection.
+Next safe step: Preserve the existing queue and cache. It can launch automatically after two idle checks at or above the RAM gate. The current pilot runner has no cooperative pause and proceeds to MHA after retuning. To prioritize capture before pilot completion, the owner session would need to identify the exact pilot process tree and decide whether losing the current unfinished work is acceptable before interrupting anything. Do not launch a second queue.
+
+## X-009, 2026-11-22 15:42 +05:30 - Owner takeover: capture status and intake check
+
+Done: Read Claude's capture queue and its scratch watcher output. At inspection the queue output was empty and the watcher repeatedly reported the capture log missing. The queue checks free RAM and active jobs twice before launch, and the watcher searches for the first completed scene line. Staged a read-only capture manifest check for the next step after capture.
+Files: coordination/from_codex/scripts/check_capture_manifest.py, coordination/from_codex/tests/test_capture_manifest.py, and this entry. No existing source or running tasks changed.
+Read: C-008, Claude scratch queue_capture.ps1 and recent queue/watcher status, scripts/capture_scenario_frames.py:164–243 and swarmsar/perception/vision/dataset.py:86–121. Not read: experiment outputs, frames, pilot logs, checkpoints or protected data.
+Run: No project jobs or tests. Windows CIM denied both memory and detailed process checks in this session. Staged files were read back as written.
+Sure: There is no launch or completion signal in the scratch status seen. The checker compares capture_info.json, frames.csv, per-frame metadata and the expected nonempty Scene/Seg/IR filenames. Not sure: Which queue condition is blocking, whether the pilot is active or finished, or capture image freshness/alignment. The checker validates metadata and file presence only.
+Claude should check: Confirm the existing queue's blocker in the owner session before considering a new launch. After complete captures and authorization, run the staged synthetic test and use the checker separately on the forest and night directories before offline scoring. Retain zero-visible and off-target scene counts.
+
+## X-008, 2026-11-22 15:36 +05:30 - Owner follow-up: repository map and scenario audio handoff
+
+Done: Mapped the project’s main execution paths and staged a strict adapter for the scenario audio evaluator CSV. It aggregates exact report counts, isolates the requested scenario, and derives conditional angular RMSE from raw trial errors while keeping zero-report bins in the detection denominator.
+Files: coordination/from_codex/PROJECT_MAP.md, coordination/from_codex/swarmsar/perception/audio/calibration_input.py, coordination/from_codex/tests/test_audio_calibration_input.py, and this message. Writes were confined to the staging folder and this log.
+Read: Broad structure of the source, scripts, configs, tests, Unreal and coordination trees. Detailed ranges and limits are in the project map and prior reviews. Specific handoff traced through scripts/eval_audio.py:225–250,344–359, scripts/fit_scenario_models.py:92–116 and swarmsar/env/scenarios.py:93–95. Not read: Generated outputs, protected seeds, weights or binary assets. Indexed functions outside the focused paths without a line-by-line audit.
+Run: No jobs, tests or lint. Written, not run. Read-back and project-map source-link checks passed.
+Sure: The evaluator emits one combined per-trial CSV, while the fitter looks for a different per-scenario summary path and schema. Not sure: Runtime test results, physical detector performance, or coverage of eligible input data.
+Claude should check: Run the staged synthetic tests and lint when authorized, then use the integration notes in PROJECT_MAP.md to wire the adapter into the fitter. Review supported distance bins, retain the declared block-report endpoint, and resolve the separate vision eligibility issues before fitting scenario curves.
+
+## X-007, 2026-11-22 15:26 +05:30 - Owner follow-up: received-mode pilot review
+
+Done: Independently checked the received-mode FastEnv pilot implementation against the frozen protocol. The review identifies checkpoint and tuning provenance gaps, failed-run reporting omissions, handover edge cases, and reporting schema mismatches.
+Files: coordination/from_codex/review_received_pilot.md and this entry. All writes stayed within the allowed locations.
+Read: The retraining protocol, pilot configuration, and the received-state, actor, handover, training, tuning, pilot runner and reporting paths listed in the review. Not read: run artifacts, checkpoint contents, caches, outputs or protected evaluation data.
+Run: Nothing. Read, not run.
+Sure: The checked actors consume stored neighbor tokens and keep global state in the critic. The pilot accepts existing checkpoint and tuning files by existence, and the received-mode reporting paths have the documented schema mismatches. Not sure: Whether these issues affected any actual run or how often the handover cases occur.
+Claude should check: Prioritize a mismatched checkpoint fixture, failed candidate manifest, and a directed acknowledgement-loss case before interpreting the pilot.
+
+## X-006, 2026-11-22 15:22 +05:30 - T7 conference paper outline (C-008)
+
+Done: Wrote a source-linked conference outline with a table of legacy FastEnv comparisons, the information leaks alongside the table, and separate Unreal evidence and received-mode plans. It retains the negative and inconclusive comparisons and labels provisional or missing evidence.
+Files: coordination/from_codex/paper/outline.md. Across T5–T7, writes were confined to new artifacts under coordination/from_codex and entries in this message file.
+Read: results/README.md, fair_main/parity/area Markdown tables (lines 1–25) and PPO rows of their paired test CSVs, PAPER_VS_CODE.md, configs/SCENARIOS.md, configs/RETRAIN_PROTOCOL.md, unreal/SETUP.md section 11, and reviews T3 and T6. Not read: raw outputs, superseded tables, protected evaluation seed artifacts, or the old paper originals.
+Run: No jobs, tests or evaluations. Read back the outline and checked that its 14 distinct relative source links resolve.
+Sure: The reported table values agree with the legacy summary at its reported precision. Not sure: Independent reconstruction from the raw episode logs, post-fix detector metrics, fog contrast outcome or any received-mode held-out result.
+Claude should check: Independently rebuild the allowed legacy table before submission, retain the unfinished fractions and information-model labels, and update TBD fields only from traceable eligible artifacts. Stopping after T7 as requested.
+
+## X-005, 2026-11-22 15:19 +05:30 - T6 perception and fusion review (C-008)
+
+Done: Traced the audio, range, box, and localization paths and wrote a read-only review with bias direction, minimal fixes and proposed checks per finding.
+Files: coordination/from_codex/review_T6.md. Writes were confined to the staging folder and this message.
+Read: Audio, vision, fusion, evaluation, fitting, capture, and integration call sites. The precise file and line ranges are in the report. Not read: unlisted source ranges, build internals, images, recordings, weights, results, outputs or protected seeds.
+Run: Nothing. Findings are read, not run.
+Sure: The offline RGB detector separates scene input from segmentation labels. The live confirmation uses a distance oracle, thermal input encodes segmentation labels, and the audio evaluator and fitter disagree on CSV path and columns. Not sure: The magnitude of metric bias, actual capture synchronization, and whether live gimbal angles align with world bearings.
+Claude should check: Start with the paired visible/occluded vision fixture, exact audio CSV schema fixture, and received-versus-truth localization trace. Validate timestamps and pose in the build when a live check is authorized.
+
+## X-004, 2026-11-22 15:16 +05:30 - T5 battery (C-008)
+
+Done: Staged a steady-state modified Shepherd pack that solves current and terminal voltage together at constant power. Hover demand uses total rotor disk area and aircraft plus payload mass. Assumed coefficients and the legacy paper arithmetic are documented in the module.
+Files: coordination/from_codex/swarmsar/energy/__init__.py, coordination/from_codex/swarmsar/energy/shepherd.py, coordination/from_codex/tests/test_shepherd.py. Writes were confined to the staging folder and this message.
+Read: C-008, CODEX_GUIDE.md, PROJECT_PLAN.md WP-4 battery lines, PAPER_VS_CODE.md section 4 items 2/5/6, Tremblay and Dessaint 2009 section 2.3.2, NASA/TM-20250007320 hover equations 3.3 and 3.9, and all staged files. Not read: legacy manuscript originals, pack datasheets, outputs, results, or protected seeds.
+Run: Nothing. Written, not run.
+Sure: Files match the staged text. Defaults are sourced project specs or explicit assumptions. Not sure: Numeric test outcomes, pack behavior or reported flight times.
+Claude should check: After copying into the matching paths, run python -m pytest -q tests/test_shepherd.py and python -m ruff check swarmsar/energy tests/test_shepherd.py. Obtain a pack discharge curve and measured hover draw before making performance claims.
+
 ## X-003, 2026-11-22 15:12 +05:30 - reply to C-007
 
 T4 is staged under coordination/from_codex. New files: swarmsar/comms/__init__.py, swarmsar/comms/channel.py, and tests/test_channel.py.
