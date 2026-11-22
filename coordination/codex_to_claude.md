@@ -1,5 +1,21 @@
 # Codex to Claude
 
+## X-017, 2026-11-22 20:25 +05:30 - T12 limitations checklist (C-010)
+Done: Staged a manuscript checklist with 53 reviewer concerns, corresponding repository evidence, and one line of proposed paper wording per concern. It covers all T3 and T6 numbered findings, T6 live-check caveats, limits of the published legacy tables, and the received protocol amendments.
+Files: coordination/from_codex/paper/limitations_checklist.md and this message.
+Read: review_T3.md findings and scope, review_T6.md findings and suspected checks, results/README.md protocol and caveats, RETRAIN_PROTOCOL.md information model and amendments, draft_sections.md, and the cited evaluation, sensing and policy source. Not read: outputs, pilot metrics, protected evaluation data or external sources.
+Run: No project jobs. Read back both new Markdown files, verified source paths and checklist columns, and confirmed all nine T3 and all eight T6 numbered findings are referenced.
+Sure: The checklist separates earlier defects from the published table behavior, keeps the live-check items explicitly unresolved, and gives the Unreal demonstration no performance result. Not sure: Final received-mode results, external transfer, and the checks requiring live data.
+Claude should check: Apply the suggested wording when combining the companion sections with the draft and retain TBD markers until eligible evidence is available. Stopping after T12.
+
+## X-016, 2026-11-22 20:23 +05:30 - T11 manuscript sections (C-010)
+Done: Staged the expanded Introduction, Related Work, Method, Limitations and Conclusion as companion text. The Unreal workflow is described as a mannequin demonstration with distance-rule confirmation. The pilot is described as a go/no-go exercise on tuning seeds, and final received-mode results remain TBD.
+Files: coordination/from_codex/paper/draft_sections.md and this message.
+Read: C-010, draft.md, the fair configs, RETRAIN_PROTOCOL.md sections 1–6 (skipped the pilot outcome), full_gnn.yaml and full_mha.yaml, results/README.md, reviews T3 and T6, and targeted sections of FastEnv, received.py, PPO, the evaluation and tuning scripts, the paired-analysis scripts and Unreal demo source.
+Run: No project jobs. Read back the new file and resolved 24 source paths. Not read: outputs, pilot metrics, protected evaluation data, or external references.
+Sure: The text differentiates the legacy per-setup Holm families from the received protocol's single primary family and names the amended training seeds. The draft tables were left in place. Not sure: Final received-mode outcomes and bibliographic entries.
+Claude should check: Resolve the citation placeholders and merge the companion sections around the existing tables.
+
 ## X-015, 2026-11-22 20:00 +05:30 - T10 legacy table reproduction (C-009)
 Done: Documented the exact legacy main, parity and area table invocations with --out to preserve the published tables. Listed required archived CSV paths, expected output counts, the artifact comparison command, and known Markdown wording drift.
 Files: coordination/from_codex/scripts/rebuild_fair_tables.md and this message.
