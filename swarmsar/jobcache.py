@@ -17,7 +17,7 @@ import pandas as pd
 
 from swarmsar import paths
 
-CODE = ("swarmsar/env/fast_env.py", "swarmsar/env/scenarios.py", "swarmsar/agents/baselines.py",
+CODE = ("swarmsar/env/fast_env.py", "swarmsar/env/scenarios.py", "swarmsar/env/received.py", "swarmsar/agents/baselines.py",
         "swarmsar/agents/ppo.py", "swarmsar/evaluation.py")
 
 

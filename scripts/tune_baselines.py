@@ -19,6 +19,7 @@ import yaml
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 from swarmsar import jobcache, paths  # noqa: E402
+from swarmsar.evaluation import time_key  # noqa: E402
 
 SEEDS = list(range(5000, 5030))
 GRID = {
@@ -26,9 +27,11 @@ GRID = {
                   for s in (10, 20, 30, 40, 50, 60, 70, 80, 90, 100, 120, 140, 160, 200, 240, 280) for v in (12.0, 15.0)],
     "greedy": [{"speed": v} for v in (3.0, 6.0, 9.0, 12.0, 15.0)],
 }
-SETUPS = {"main": "eval_fair_main.yaml", "parity": "eval_fair_parity.yaml", "area": "eval_fair_area.yaml"}
+# --received: configs/RETRAIN_PROTOCOL.md information model, main setup, results kept apart
+RECV = "--received" in sys.argv
+SETUPS = {"main": "pilot_received.yaml"} if RECV else {"main": "eval_fair_main.yaml", "parity": "eval_fair_parity.yaml", "area": "eval_fair_area.yaml"}
 KEY = "time_to_all_rescued_s"
-WORKERS = 2
+WORKERS = 1 if RECV else 2
 CAP = 15.0   # m/s, the policies' own speed limit
 
 
@@ -49,7 +52,7 @@ def job(a):
 
 
 def main() -> None:
-    out = paths.output_dir("eval", "tuning")
+    out = paths.output_dir("eval", "tuning_received" if RECV else "tuning")
     code = jobcache.code_sha()
     jobs = []
     for setup, f in SETUPS.items():
@@ -70,7 +73,7 @@ def main() -> None:
     res: dict = {}
     for (setup, name, n), g in df.groupby(["setup", "method", "n_drones"]):
         keys = list(GRID[name][0])
-        best = g.groupby(keys)[KEY].mean().idxmin()
+        best = g.groupby(keys)[time_key(g)].mean().idxmin()
         best = best if isinstance(best, tuple) else (best,)
         res.setdefault(setup, {}).setdefault(name, {})[int(n)] = {
             k: float(v) for k, v in zip(keys, best, strict=True)}
@@ -78,7 +81,7 @@ def main() -> None:
             vals = sorted({p[k] for p in GRID[name]})
             if v in (vals[0], vals[-1]) and not (k == "speed" and v == CAP):
                 print(f"[tune] WARNING {setup} n={n} {name}: best {k}={v} is at the edge of the grid")
-    (paths.REPO_ROOT / "configs" / "baseline_params.yaml").write_text(
+    (paths.REPO_ROOT / "configs" / ("baseline_params_received.yaml" if RECV else "baseline_params.yaml")).write_text(
         "# Written by scripts/tune_baselines.py (tuning seeds 5000-5029, never used for evaluation).\n"
         + yaml.safe_dump({"setups": res}, sort_keys=False), encoding="utf-8")
     print(yaml.safe_dump(res, sort_keys=False))

@@ -76,17 +76,43 @@ class DenseGAT(nn.Module):
         return self.norm(x + F.elu(self.out(msg)))
 
 
+class StarGAT(nn.Module):
+    """One attention layer of a drone over its received neighbour tokens (and itself)."""
+
+    def __init__(self, dim: int, heads: int = 4):
+        super().__init__()
+        self.h, self.dh = heads, dim // heads
+        self.q, self.k, self.v = (nn.Linear(dim, dim) for _ in range(3))
+        self.out, self.norm = nn.Linear(dim, dim), nn.LayerNorm(dim)
+
+    def forward(self, x: torch.Tensor, tok: torch.Tensor, mask: torch.Tensor) -> torch.Tensor:
+        # x [B,N,D], tok [B,N,K,D], mask [B,N,K]
+        B, N, K, D = tok.shape
+        src = torch.cat([x.unsqueeze(2), tok], dim=2)
+        m = torch.cat([torch.ones(B, N, 1, dtype=torch.bool, device=x.device), mask], dim=2)
+        q = self.q(x).view(B, N, 1, self.h, self.dh)
+        k = self.k(src).view(B, N, K + 1, self.h, self.dh)
+        v = self.v(src).view(B, N, K + 1, self.h, self.dh)
+        logit = (q * k).sum(-1) / math.sqrt(self.dh)
+        att = torch.softmax(logit.masked_fill(~m.unsqueeze(-1), float("-inf")), dim=2)
+        return self.norm(x + F.elu(self.out((att.unsqueeze(-1) * v).sum(2).reshape(B, N, D))))
+
+
 class SwarmPolicy(nn.Module):
     def __init__(self, encoder: str = "gnn", hidden: int = 64, gat_layers: int = 3, heads: int = 4,
                  local_dim: int = LOCAL_DIM, glob_dim: int = GLOB_DIM, act_dim: int = ACT_DIM,
-                 log_std_init: float = -0.5):
+                 log_std_init: float = -0.5, tok_dim: int = 0):
         super().__init__()
-        self.encoder = encoder
+        self.encoder, self.tok_dim = encoder, tok_dim    # tok_dim > 0: info_model "received"
         self.inp = _mlp(local_dim, hidden, hidden)
         if encoder == "gnn":
-            self.gat = nn.ModuleList([DenseGAT(hidden, heads) for _ in range(gat_layers)])
+            if tok_dim:
+                self.tok = _mlp(tok_dim, hidden, hidden)
+                self.gat = nn.ModuleList([StarGAT(hidden, heads) for _ in range(gat_layers)])
+            else:
+                self.gat = nn.ModuleList([DenseGAT(hidden, heads) for _ in range(gat_layers)])
         elif encoder == "mha":
-            self.tok = _mlp(3, hidden, hidden)
+            self.tok = _mlp(tok_dim or 3, hidden, hidden)
             self.null = nn.Parameter(torch.zeros(1, 1, hidden))
             self.mha = nn.MultiheadAttention(hidden, heads, batch_first=True)
             self.fuse = _mlp(2 * hidden, hidden, hidden)
@@ -103,7 +129,11 @@ class SwarmPolicy(nn.Module):
     def embed(self, b: Dict[str, torch.Tensor]) -> torch.Tensor:
         local = b["local"]                                   # [B,N,F]
         h = self.inp(local)
-        if self.encoder == "gnn":
+        if self.tok_dim and self.encoder == "gnn":
+            t = self.tok(b["tok"])
+            for layer in self.gat:
+                h = layer(h, t, b["tok_mask"])
+        elif self.encoder == "gnn":
             pos = local[..., 0:3]
             rel = pos.unsqueeze(1) - pos.unsqueeze(2)        # [B,N(i),N(j),3] = pos_j - pos_i
             adj = b["adj"]
@@ -111,9 +141,10 @@ class SwarmPolicy(nn.Module):
                 h = layer(h, adj, rel)
         elif self.encoder == "mha":
             B, N, D = h.shape
-            tok = self.tok(b["nbr_rel"])                     # [B,N,N-1,D]
+            tok = self.tok(b["tok"] if self.tok_dim else b["nbr_rel"])   # [B,N,N-1,D]
             tok = torch.cat([self.null.expand(B, N, 1, D), tok], dim=2).reshape(B * N, -1, D)
-            mask = torch.cat([torch.ones(B, N, 1, dtype=torch.bool, device=h.device), b["nbr_mask"]], dim=2)
+            mask = torch.cat([torch.ones(B, N, 1, dtype=torch.bool, device=h.device),
+                              b["tok_mask"] if self.tok_dim else b["nbr_mask"]], dim=2)
             att, _ = self.mha(h.reshape(B * N, 1, D), tok, tok, key_padding_mask=~mask.reshape(B * N, -1))
             h = self.fuse(torch.cat([h, att.reshape(B, N, D)], dim=-1))
         return h

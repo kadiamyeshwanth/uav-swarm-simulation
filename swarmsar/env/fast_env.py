@@ -64,6 +64,8 @@ import numpy as np
 
 from enum import IntEnum
 
+from swarmsar.env.received import HANDOVER_TIMEOUT, HELPER_MAX_AGE, ReceivedTable
+
 
 class SearchState(IntEnum):
     """Same values as disaster_env.SearchState (not imported: that pulls in AirSim)."""
@@ -98,6 +100,11 @@ class RewardConfig:
     speed2: float = 0.005            # per (m/s)²
     rescue: float = 200.0
     collision: float = 100.0
+    # mode "time" (configs/RETRAIN_PROTOCOL.md section 3; ground truth, training only)
+    w_time: float = 1.0
+    w_rescue: float = 10.0
+    w_collision: float = 5.0
+    w_coverage: float = 0.0
 
 
 @dataclass
@@ -129,6 +136,10 @@ class FastEnvConfig:
     sensor_model: str = "auto"       # auto | legacy | measured
     scenarios_file: Optional[str] = None
     sensor_models_file: Optional[str] = None
+    # Information model (configs/RETRAIN_PROTOCOL.md). "legacy" is bit-for-bit the first mode.
+    info_model: str = "legacy"       # legacy | received
+    policy_comms: bool = True        # received only: False hides received content from the policy
+    scripted_help: bool = True       # received only: False disables helper reroutes and hand-overs
     energy: EnergyConfig = field(default_factory=EnergyConfig)
     reward: RewardConfig = field(default_factory=RewardConfig)
 
@@ -189,6 +200,11 @@ class FastEnv:
                                   r0 * np.sin(np.radians(self.sectors_deg))], axis=1)
         self.source_level = 10 ** (_VAD_SNR_DB / 10.0) * _NOMINAL_RESIDUAL * config.acoustic_radius ** 2
         self._build_sector_tables()
+        if config.info_model not in ("legacy", "received"):
+            raise ValueError(f"info_model must be legacy or received, not {config.info_model!r}")
+        if config.info_model == "legacy" and not (config.policy_comms and config.scripted_help):
+            raise ValueError("policy_comms / scripted_help are only defined for info_model 'received'")
+        self.recv = config.info_model == "received"
         self.scn = None
         if config.sensor_model not in ("auto", "legacy", "measured"):
             raise ValueError(f"sensor_model must be auto, legacy or measured, not {config.sensor_model!r}")
@@ -273,6 +289,12 @@ class FastEnv:
         self.false_alarm_steps = 0
         if self.scn is not None:
             self._generate_scenario_world()
+        if self.recv:
+            self.tab = ReceivedTable(n, cfg.n_victims)
+            self.own_known = np.zeros_like(self.known)
+            self.event_est = np.zeros((cfg.n_victims, 2))    # reported position of each rescue event
+            self.accepted_from = np.full(n, -1)
+            self._handover: Dict[int, dict] = {}
         self._comms_exchange()
         for i in range(n):
             self._mark_coverage(i)
@@ -334,6 +356,10 @@ class FastEnv:
 
         rewards = np.zeros(n)
         collided = self._collisions()
+        time_mode = cfg.reward.mode == "time"
+        if time_mode:
+            split_cells = self._split_new_cells()
+            rescued_before = len(self.rescued_indices)
         infos: Dict[str, dict] = {}
         for i, d in enumerate(self.drone_ids):
             info = infos.setdefault(d, {})
@@ -348,7 +374,7 @@ class FastEnv:
                 if math.isfinite(dist_surv):
                     r += (50.0 - dist_surv) * 0.1
                 r -= 0.005 * float(self.vel[i, 0] ** 2 + self.vel[i, 1] ** 2)
-            else:
+            elif not time_mode:
                 r += cfg.reward.coverage * new_cells
                 r -= cfg.reward.speed2 * float(self.vel[i, 0] ** 2 + self.vel[i, 1] ** 2)
 
@@ -362,6 +388,12 @@ class FastEnv:
                          "collision": bool(collided[i]), "state": int(self.search_states[i]),
                          "new_cells": int(new_cells)})
 
+        if time_mode:
+            rw, nv = cfg.reward, max(1, len(self.victims))
+            gain = len(self.rescued_indices) - rescued_before
+            left = len(self.victims) - len(self.rescued_indices)
+            rewards = (-rw.w_time * cfg.dt * left / nv + rw.w_rescue * gain / nv
+                       - rw.w_collision * collided + rw.w_coverage * split_cells)
         time_up = self.current_step >= self.max_steps
         all_rescued = len(self.rescued_indices) == len(self.victims)
         done_all = time_up or (cfg.end_on_all_rescued and all_rescued) or not self.alive.any()
@@ -498,6 +530,18 @@ class FastEnv:
         if self.cfg.comms:
             # Coverage-map gossip: each drone ORs in the maps it received
             self.known = np.stack([np.logical_or.reduce(self.known[ok[i]], axis=0) for i in range(self.n)])
+        if self.recv:
+            snap = {"pos": self.pos.copy(), "vel": self.vel[:, :2].copy(), "battery": self.batteries.copy(),
+                    "state": self.search_states.copy(), "delegated": self.delegated.copy(),
+                    "busy": np.array([i in self.reroute or self.recovering[i] > 0 for i in range(self.n)]),
+                    "accepted": self.accepted_from.copy()}
+            newly = self.tab.exchange(ok, snap, self.current_step)
+            for i in list(self.reroute):        # release a helper when it hears of the rescue
+                tx, ty = self.reroute[i]
+                for v in np.flatnonzero(newly[i]):
+                    if math.hypot(tx - self.event_est[v, 0], ty - self.event_est[v, 1]) < self.REROUTE_RELEASE:
+                        self.reroute.pop(i, None)
+                        break
 
     # ── Coverage ──────────────────────────────────────────────────────────────
     def _cell_of(self, x: float, y: float) -> Tuple[int, int]:
@@ -513,7 +557,20 @@ class FastEnv:
         new = int((~patch).sum())
         patch[:] = True
         self.known[i, x0:x1, y0:y1] = True
+        if self.recv:
+            self.own_known[i, x0:x1, y0:y1] = True
         return new
+
+    def _split_new_cells(self) -> np.ndarray:
+        """Cells nobody had covered before this step, shared equally among the drones that see them."""
+        fp = np.zeros((self.n, self.GRID, self.GRID), dtype=bool)
+        for i in range(self.n):
+            if self.alive[i]:
+                gx, gy = self._cell_of(self.pos[i, 0], self.pos[i, 1])
+                fp[i, max(0, gx - 2):max(0, gx + 3), max(0, gy - 2):max(0, gy + 3)] = True
+        fp &= ~self.coverage_map
+        k = fp.sum(axis=0)
+        return (fp / np.maximum(k, 1)).sum(axis=(1, 2))
 
     # ── Collisions ────────────────────────────────────────────────────────────
     def _collisions(self) -> np.ndarray:
@@ -611,6 +668,16 @@ class FastEnv:
     def _reroute_nearby(self, target: Tuple[float, float], exclude: int) -> None:
         """Locking drone picks the 2 nearest free drones from its neighbour table and
         broadcasts the target; each pick receives it only if the packet arrives."""
+        if self.recv:
+            if not self.cfg.scripted_help:
+                return
+            cands = sorted((math.hypot(self.tab.pos[exclude, j, 0] - target[0],
+                                       self.tab.pos[exclude, j, 1] - target[1]), j)
+                           for j in self.tab.free_candidates(exclude, self.current_step))
+            for _, j in cands[: self.N_REROUTE_DRONES]:
+                if self._send(exclude, j) and self._can_help(j):
+                    self.reroute[j] = target
+            return
         cands = []
         for j in range(self.n):
             if j == exclude or self.delegated[j] or j in self.reroute or not self.alive[j]:
@@ -623,6 +690,11 @@ class FastEnv:
         for _, j in cands[: self.N_REROUTE_DRONES]:
             if self._send(exclude, j):
                 self.reroute[j] = target
+
+    def _can_help(self, j: int) -> bool:
+        """Drone j's own decision (its own state only): free to follow a request?"""
+        return bool(self.alive[j] and not self.delegated[j] and j not in self.reroute
+                    and self.recovering[j] == 0 and self.search_states[j] == SearchState.PATROL)
 
     # ── Visual confirmation (WP-0 YoloDetector rule) ──────────────────────────
     def _attempt_visual_confirmation(self, i: int, info: dict) -> float:
@@ -652,6 +724,10 @@ class FastEnv:
         self.search_states[i] = int(SearchState.PATROL)
         self.doa[i] = 0.0
         self.range_est[i] = math.inf
+        if self.recv:                                 # others learn of it by message only
+            self.event_est[k] = est
+            self.tab.rescues[i, k] = self.tab.own_rescues[i, k] = True
+            return self.cfg.reward.rescue
         for j2, (tx, ty) in list(self.reroute.items()):
             if math.hypot(tx - est[0], ty - est[1]) < self.REROUTE_RELEASE:
                 del self.reroute[j2]
@@ -761,6 +837,9 @@ class FastEnv:
                 self.reroute.pop(i, None)
                 self.blob.pop(i, None)
                 self.pending_delegation[i] = None
+        if self.recv:
+            self._handover_requests()
+            return
         for i in list(self.pending_delegation):
             px, py = self.pos[i, 0], self.pos[i, 1]
             best, best_d = None, math.inf
@@ -781,10 +860,33 @@ class FastEnv:
                 self.reroute[best] = (float(px), float(py))
                 del self.pending_delegation[i]
 
+    def _handover_requests(self) -> None:
+        """Received mode: repeat the hand-over request until an acknowledgement is *heard*."""
+        for i in list(self.pending_delegation):
+            rec = self._handover.setdefault(i, {"cand": None, "steps": 0})
+            rec["steps"] += 1
+            c = rec["cand"]
+            acked = c is not None and self.tab.accepted[i, c] == i
+            if acked or rec["steps"] > HANDOVER_TIMEOUT or not self.alive[i] or not self.cfg.scripted_help:
+                del self.pending_delegation[i]
+                continue
+            step = self.current_step
+            if c is None or step - self.tab.step[i, c] > HELPER_MAX_AGE or self.tab.busy[i, c]:
+                cands = sorted((math.hypot(self.tab.pos[i, j, 0] - self.pos[i, 0],
+                                           self.tab.pos[i, j, 1] - self.pos[i, 1]), j)
+                               for j in self.tab.free_candidates(i, step)
+                               if self.tab.battery[i, j] > self.BATTERY_HEALTHY)
+                c = rec["cand"] = cands[0][1] if cands else None
+            if c is not None and self._send(i, c) and self.accepted_from[c] != i and self._can_help(c) \
+                    and self.batteries[c] > self.BATTERY_HEALTHY:
+                self.reroute[c] = (float(self.pos[i, 0]), float(self.pos[i, 1]))
+                self.accepted_from[c] = i
+
     # ── Observations ──────────────────────────────────────────────────────────
     def _extras_all(self) -> np.ndarray:
         """[N, 18] extra features from each drone's own coverage knowledge."""
         n = self.n
+        kn = self.own_known if self.recv and not self.cfg.policy_comms else self.known
         gx = ((self.pos[:, 0] / self.CELL) + self.GRID / 2).astype(int)
         gy = ((self.pos[:, 1] / self.CELL) + self.GRID / 2).astype(int)
         cx = gx[:, None] + self._near_dx[None]
@@ -792,10 +894,10 @@ class FastEnv:
         valid = (cx >= 0) & (cx < self.GRID) & (cy >= 0) & (cy < self.GRID)
         cxc, cyc = np.clip(cx, 0, self.GRID - 1), np.clip(cy, 0, self.GRID - 1)
         ii = np.broadcast_to(np.arange(n)[:, None], cx.shape)
-        unseen = (~self.known[ii, cxc, cyc]) & self.cell_in_disk[cxc, cyc] & valid
+        unseen = (~kn[ii, cxc, cyc]) & self.cell_in_disk[cxc, cyc] & valid
         offs = (np.arange(n)[:, None] * 8 + self._near_sec[None]).ravel()
         near = np.bincount(offs, weights=unseen.ravel(), minlength=8 * n).reshape(n, 8) / self._near_count
-        blocks = 1.0 - self.known.view(np.uint8).reshape(n, 15, 10, 15, 10).sum(axis=(2, 4), dtype=np.int32).reshape(n, -1) / 100.0
+        blocks = 1.0 - kn.view(np.uint8).reshape(n, 15, 10, 15, 10).sum(axis=(2, 4), dtype=np.int32).reshape(n, -1) / 100.0
         rel = self._block_xy[None] - self.pos[:, None, :2]
         sec = ((np.arctan2(rel[..., 1], rel[..., 0]) + np.pi) / (2 * np.pi) * 8).astype(int) % 8
         w = self._block_in.astype(np.float64)[None]
@@ -804,7 +906,10 @@ class FastEnv:
         den = np.bincount(offs, weights=np.broadcast_to(w, blocks.shape).ravel(), minlength=8 * n).reshape(n, 8)
         far = num / np.maximum(den, 1.0)
         t_left = np.full((n, 1), 1.0 - self.current_step / self.max_steps)
-        resc = np.full((n, 1), len(self.rescued_indices) / max(1, len(self.victims)))
+        if self.recv:      # rescues this drone knows of, / 10 (the number of missing is not assumed known)
+            resc = np.array([[self.tab.rescue_count(i, not self.cfg.policy_comms) / 10.0] for i in range(n)])
+        else:
+            resc = np.full((n, 1), len(self.rescued_indices) / max(1, len(self.victims)))
         return np.concatenate([t_left, resc, near, far], axis=1)
 
     def _get_obs(self) -> Dict[str, np.ndarray]:
@@ -816,6 +921,8 @@ class FastEnv:
                                   [1.0, 1.0, 1.0]])
             others = [j for j in range(self.n) if j != i]
             nbr = self.nbr_pos[i, others].ravel()
+            if self.recv and not self.cfg.policy_comms:
+                nbr = np.zeros_like(nbr)
             parts = [ego, nbr]
             if self.cfg.obs_extras:
                 parts.append(extras[i])
@@ -846,6 +953,12 @@ class FastEnv:
         # Critic-only global state (centralised training): true coverage, rescued, time
         glob = np.array([self.coverage_fraction(), len(self.rescued_indices) / max(1, len(self.victims)),
                          1.0 - self.current_step / self.max_steps], dtype=np.float32)
+        if self.recv:
+            tok, tok_mask = self.tab.tokens(self.pos, self.current_step)
+            if not self.cfg.policy_comms:
+                tok, tok_mask = np.zeros_like(tok), np.zeros_like(tok_mask)
+            return {"local": local.astype(np.float32), "tok": tok, "tok_mask": tok_mask,
+                    "glob": np.repeat(glob[None], n, axis=0)}
         return {"local": local.astype(np.float32), "nbr_rel": rel.astype(np.float32),
                 "nbr_mask": mask, "adj": adj, "glob": np.repeat(glob[None], n, axis=0)}
 
@@ -856,6 +969,14 @@ class FastEnv:
         resp = [self.rescue_time[k] - self.first_vad_time[k] for k in conf if not math.isnan(self.first_vad_time[k])]
         all_rescued = len(conf) == nv
         t_end = self.max_steps * self.cfg.dt
+        m = self._metrics(nv, conf, resp, all_rescued, t_end)
+        if self.recv:       # names say what they are (configs/RETRAIN_PROTOCOL.md)
+            m["horizon_time_s"] = m.pop("time_to_all_rescued_s")
+            m["detection_to_confirmation_s"] = m.pop("first_response_time_s")
+            m["detection_to_confirmation_n"] = len(resp)
+        return m
+
+    def _metrics(self, nv, conf, resp, all_rescued, t_end) -> dict:
         return {
             "n_drones": self.n,
             "n_victims": nv,

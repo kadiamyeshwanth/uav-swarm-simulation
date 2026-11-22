@@ -39,13 +39,15 @@ def git_commit() -> str:
 
 class CsvLog:
     def __init__(self, path: Path):
-        self.path, self.f, self.w = path, None, None
+        self.path, self.f, self.w, self.append = path, None, None, False
 
     def write(self, row: dict) -> None:
         if self.w is None:
-            self.f = open(self.path, "w", newline="", encoding="utf-8")
+            old = self.append and self.path.exists()
+            self.f = open(self.path, "a" if old else "w", newline="", encoding="utf-8")
             self.w = csv.DictWriter(self.f, fieldnames=list(row))
-            self.w.writeheader()
+            if not old:
+                self.w.writeheader()
         self.w.writerow(row)
         self.f.flush()
 
@@ -56,6 +58,8 @@ def main() -> None:
     ap.add_argument("--seed", type=int, default=0)
     ap.add_argument("--run", default=None)
     ap.add_argument("--smoke", action="store_true", help="stop after 5 minutes of wall time")
+    ap.add_argument("--resume", action="store_true",
+                    help="continue from resume.pt (optimiser and counters; the random stream restarts)")
     ap.add_argument("--max-hours", type=float, default=None, help="override train.max_hours")
     args = ap.parse_args()
 
@@ -79,6 +83,10 @@ def main() -> None:
     envs = [FastEnv(ecfg, seed=args.seed * 10_000 + k) for k in range(n_envs)]
     policy_kwargs = {"encoder": pcfg.get("encoder", "gnn"), "hidden": pcfg.get("hidden", 64),
                      "gat_layers": pcfg.get("gat_layers", 3), "heads": pcfg.get("heads", 4)}
+    if envs[0].recv:
+        from swarmsar.env.received import TOKEN_DIM
+
+        policy_kwargs["tok_dim"] = TOKEN_DIM
     policy = SwarmPolicy(**policy_kwargs)
     trainer = PPOTrainer(policy, lr=tcfg.get("lr", 3e-4), gamma=tcfg.get("gamma", 0.99),
                          lam=tcfg.get("lam", 0.95), clip=tcfg.get("clip", 0.2),
@@ -95,8 +103,30 @@ def main() -> None:
     obs = [e.reset() for e in envs]
     ep_ret = np.zeros(n_envs)
     ep_count, env_steps, update = 0, 0, 0
+    resume_file, wall0 = out / "resume.pt", 0.0
+    if args.resume and resume_file.exists():
+        ck = torch.load(resume_file, weights_only=False)
+        policy.load_state_dict(ck["state_dict"])
+        trainer.opt.load_state_dict(ck["opt"])
+        ep_count, env_steps, update, wall0 = ck["ep_count"], ck["env_steps"], ck["update"], ck["wall"]
+        torch.manual_seed(args.seed + 1_000_003 * update)
+        np.random.seed(args.seed + 1_000_003 * update)
+        for k, e in enumerate(envs):
+            e.rng = np.random.default_rng([args.seed, update, k])
+        obs = [e.reset() for e in envs]
+        for log in (prog, epis):           # drop rows written after the saved state
+            if log.path.exists():
+                import pandas as pd
+
+                d = pd.read_csv(log.path)
+                d[d["update"] <= update].to_csv(log.path, index=False)
+            log.append = True
+        with open(out / "config.yaml", "a", encoding="utf-8") as f:
+            f.write(f"resumed_at_update_{update}: random streams restarted\n")
+        print(f"[train] resumed at update {update}, {env_steps:,} steps", flush=True)
     recent: list = []
     t0 = time.time()
+    TIME_KEY = "horizon_time_s" if envs[0].recv else "time_to_all_rescued_s"
     print(f"[train] {run}: {n_envs} envs × {envs[0].n} drones, rollout {T}, target {total:,} env steps, "
           f"max {max_hours:.2f} h → {out}", flush=True)
 
@@ -155,7 +185,7 @@ def main() -> None:
                "steps_per_s": round(n_envs * T / (time.time() - t_upd), 1),
                "rollout_s": round(t_roll, 2),
                "ep_return_mean50": avg("return"), "success_rate_mean50": avg("rescue_success_rate"),
-               "time_to_all_mean50": avg("time_to_all_rescued_s"), "coverage_mean50": avg("coverage_pct"),
+               "time_to_all_mean50": avg(TIME_KEY), "coverage_mean50": avg("coverage_pct"),
                "collisions_mean50": avg("collisions"), "energy_wh_mean50": avg("energy_wh"),
                **stats, "log_std": float(policy.log_std.detach().mean()), "lr": trainer.opt.param_groups[0]["lr"]}
         prog.write(row)
@@ -165,6 +195,14 @@ def main() -> None:
                   f"cov {row['coverage_mean50']:.1f}% | pl {stats['policy_loss']:.3f} vl {stats['value_loss']:.3f} "
                   f"ent {stats['entropy']:.2f} kl {stats['approx_kl']:.4f} | {row['steps_per_s']:.0f} steps/s",
                   flush=True)
+        if not all(np.isfinite(v) for v in stats.values()):
+            print("[train] FAILED: non-finite loss", flush=True)
+            raise SystemExit(2)
+        if update % 10 == 0:
+            tmp = out / "resume.tmp"
+            torch.save({"state_dict": policy.state_dict(), "opt": trainer.opt.state_dict(), "ep_count": ep_count,
+                        "env_steps": env_steps, "update": update, "wall": wall0 + time.time() - t0}, tmp)
+            tmp.replace(resume_file)
         if update % ckpt_every == 0:
             save_checkpoint(out / f"ckpt_{update:05d}.pt", policy, policy_kwargs,
                             {"env_steps": env_steps, "update": update, "config": cfg, "seed": args.seed})

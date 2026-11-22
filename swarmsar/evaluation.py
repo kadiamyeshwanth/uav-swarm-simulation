@@ -40,6 +40,11 @@ class PPOMethod:
         return a[0].numpy()
 
 
+def time_key(df) -> str:
+    """Column holding the (horizon-penalised) time to all rescued: renamed in info_model 'received'."""
+    return "horizon_time_s" if "horizon_time_s" in df else "time_to_all_rescued_s"
+
+
 def make_method(name: str, checkpoint: Optional[str] = None, seed: int = 0, params: Optional[dict] = None):
     if name in BASELINES:
         return make_baseline(name, seed=seed, **(params or {}))

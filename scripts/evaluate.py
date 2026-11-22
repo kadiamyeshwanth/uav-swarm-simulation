@@ -28,6 +28,7 @@ import yaml
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
 from swarmsar import paths  # noqa: E402
+from swarmsar.evaluation import time_key  # noqa: E402
 
 
 def resolve_checkpoints(pattern: str) -> list:
@@ -163,7 +164,7 @@ def main() -> None:
             tag = f" {r[0]['scenario']:>6}" if "scenario" in r[0] else ""
             print(f"[eval] {r[0]['method']:>16}{tag} n={r[0]['n_drones']:>2} seed={r[0]['train_seed']!s:>2}: "
                   f"success {pd.DataFrame(r)['rescue_success_rate'].mean():.3f}, "
-                  f"t_all {pd.DataFrame(r)['time_to_all_rescued_s'].mean():.1f}s", flush=True)
+                  f"t_all {pd.DataFrame(r)[time_key(r[0])].mean():.1f}s", flush=True)
     if parts:
         df = jobcache.load(parts)
     else:

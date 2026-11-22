@@ -175,6 +175,11 @@ def main() -> None:
     out = paths.REPO_ROOT / args.out
     out.mkdir(parents=True, exist_ok=True)
     df = pd.read_csv(src)
+    if "horizon_time_s" in df:      # info_model "received": same slots, honest labels
+        df = df.rename(columns={"horizon_time_s": "time_to_all_rescued_s",
+                                "detection_to_confirmation_s": "first_response_time_s"})
+        METRICS[1] = ("first_response_time_s", "Detection to confirmation (s)", 1.0, "{:.1f}")
+        METRICS[2] = ("time_to_all_rescued_s", "Horizon-penalised time (s)", 1.0, "{:.1f}")
     global GROUP
     GROUP = "scenario" if "scenario" in df.columns else "n_drones"
     s = summarise(df)

@@ -105,3 +105,5 @@ Not multiplied by anything except `reward_scale: 1.0` in PPO (the old 0.1 belong
 ## 6. Amendments
 
 - 22 Nov 2026, review note before any training (Claude, project session): the reward is selected on MHA and then used for GNN, which favours MHA; and the star-graph GNN has no multi-hop information, so "GNN vs MHA" here compares two ways of reading the same received messages, not graph communication in general. Both limits are stated with any result.
+- 22 Nov 2026, deviation reported by the learning session: after the protocol commit it ran one plumbing smoke not listed here (MHA-A config, seed 99, about 37k steps, then a ~2k-step resume check; outputs deleted). It saw training-time numbers and reports that it changed nothing because of them.
+- 22 Nov 2026, before the pilot: the simple Bernoulli table (`swarmsar/env/received.py`) is used, not Codex's channel; energy stays linear. Rescue events carry the true victim index, so duplicate reports are merged perfectly (declared assumption).
