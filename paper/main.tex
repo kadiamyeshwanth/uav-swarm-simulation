@@ -40,7 +40,7 @@ the learned policy and some scripted decisions read information the simulated ra
 scripted baselines are tuned on separate seeds, methods are paired on episode seeds, p-values are
 Holm-adjusted and the evaluation seeds are closed until the run; and (iii) found large
 seed-to-seed variance in what learned policies do. With the leaks present, graph-attention and
-multi-head-attention PPO were slower than a tuned lawnmower sweep with three drones, equal at the
+multi-head-attention PPO were slower than a tuned lawnmower sweep with three drones, statistically unresolved at the
 five-drone training size and faster with ten. With every drone acting only on messages it received, averaged over three training runs
 per encoder, both policies were significantly slower than the tuned lawnmower in all 18 tests and
 left 26--67\% of episodes unfinished. Only one of three runs per encoder had learned the task after
@@ -63,7 +63,7 @@ learning papers often report that the second beats the first. How large the marg
 how much effort went into the baseline, and the same goes for how results are
 reported~\cite{henderson2018,agarwal2021}.
 
-We wanted to see what is left of the advantage when the baseline gets the same tuning effort as the
+We wanted to see what is left of the advantage when the baseline is tuned on separate seeds, with its own grid, as well as the
 method we are proposing. Our setting is a multi-UAV search-and-rescue mission with voice cues,
 a scripted approach-and-confirm routine and shared battery handling. Learned and scripted
 controllers choose only where to patrol; everything else is identical.
@@ -80,7 +80,7 @@ over 18 tests, and evaluation seeds closed until the run.
 evaluation, one of three runs per encoder learned the task and the other two did not, so a seed average describes none of them.
 \item Results for graph-attention PPO (GNN) and multi-head-attention PPO (MHA) at 3, 5 and 10 drones
 in three setups, with both the original implementation (slower than the tuned sweep at three drones,
-equal at the training size, faster at ten) and the received-message mode (significantly slower on the
+statistically unresolved at the training size, faster at ten) and the received-message mode (significantly slower on the
 seed average in all 18 tests).
 \item An open Unreal/AirSim demonstration with a mission-control dashboard that separates measured
 telemetry from modelled and replayed quantities.
@@ -333,12 +333,12 @@ visible to segmentation. We report no detection accuracy or visibility range.
 Our contributions are methodological. We found information paths in our first implementation that bypassed the
 simulated radio, built an evaluation with controlled information flow with tuned baselines, paired tests, Holm correction and closed
 seeds, and showed that learned policies differ strongly from one training run to the next. With the leaks, the
-learned policies were slower than the tuned lawnmower at three drones, equal within noise at the five-drone
+learned policies were slower than the tuned lawnmower at three drones, statistically unresolved at the five-drone
 training size and faster at ten. Without them, evaluated once on fresh seeds, both policies were significantly
 slower on the seed average in all 18 tests, and only one of three runs per encoder had learned the task after one
 million steps; the two runs that learned, an exploratory selection made after seeing the results, were
 close to the lawnmower at three and five drones and faster at ten. We do not claim that learning beats the
-lawnmower. The practical lessons are to tune the scripted baseline as hard as the learner, to check what each
+lawnmower. The practical lessons are to tune the scripted baseline seriously, on separate seeds, to check what each
 controller is allowed to see, and to look at training runs one by one. Future work should test longer training and other
 rewards on a new seed block, run the trained policies in Unreal, and measure the radio and detector rather than
 model them.
