@@ -29,7 +29,8 @@ GRID = {
 }
 # --received: configs/RETRAIN_PROTOCOL.md information model, main setup, results kept apart
 RECV = "--received" in sys.argv
-SETUPS = {"main": "pilot_received.yaml"} if RECV else {"main": "eval_fair_main.yaml", "parity": "eval_fair_parity.yaml", "area": "eval_fair_area.yaml"}
+SETUPS = {"main": "pilot_received.yaml", "parity": "pilot_received_parity.yaml",
+          "area": "pilot_received_area.yaml"} if RECV else {"main": "eval_fair_main.yaml", "parity": "eval_fair_parity.yaml", "area": "eval_fair_area.yaml"}
 KEY = "time_to_all_rescued_s"
 WORKERS = 1 if RECV else 2
 CAP = 15.0   # m/s, the policies' own speed limit

@@ -43,10 +43,11 @@ GROUP_LABEL = {"n_drones": "Drones", "scenario": "Scenario"}
 GROUP_TEX = {"n_drones": "$N$", "scenario": "Scenario"}
 NOTE = (
     "Speeds: learned policies, random and tuned lawnmower/greedy may command up to 15 m/s (tuned settings: "
-    "configs/baseline_params.yaml); star_sweep is DisasterEnv's scripted 12 m/s patrol and is not tuned. "
+    "configs/baseline_params*.yaml); star_sweep is DisasterEnv's scripted 12 m/s patrol and is not tuned. "
+    "Time to all rescued counts 300 s for unfinished episodes (Censored column).\n")
+NOTE_NOCOMM = (
     "gnn_ppo_nocomm is trained and evaluated without any inter-drone messages, which also removes the scripted "
-    "rescue broadcasts, coverage-map sharing and battery hand-overs. Time to all rescued counts 300 s for "
-    "unfinished episodes (Censored column).\n")
+    "rescue broadcasts, coverage-map sharing and battery hand-overs.\n")
 METHOD_ORDER = ["random", "star_sweep", "lawnmower", "greedy", "mha_ppo", "gnn_ppo", "gnn_ppo_nocomm"]
 
 
@@ -186,7 +187,7 @@ def main() -> None:
     s.to_csv(out / f"{args.name}_summary.csv", index=False)
     md = (f"Source: `{args.eval}/episodes.csv` ({len(df)} episodes). Mean ± 95% CI (t) over episode seeds; "
           f"the training seeds of a learned method are averaged per episode, not counted as extra samples.\n\n"
-          + to_markdown(s) + "\n" + NOTE)
+          + to_markdown(s) + "\n" + NOTE + (NOTE_NOCOMM if (df["method"] == "gnn_ppo_nocomm").any() else ""))
     (out / f"{args.name}_table.md").write_text(md, encoding="utf-8")
     (out / f"{args.name}_table.tex").write_text(to_latex(s), encoding="utf-8")
     tests_vs(df).to_csv(out / f"{args.name}_tests.csv", index=False)

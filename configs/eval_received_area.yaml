@@ -1,0 +1,29 @@
+# Final evaluation of the leak-free mode (configs/RETRAIN_PROTOCOL.md): seeds 11000-11029, ONCE.
+env:
+  n_drones: 5
+  n_victims: 5
+  acoustic_radius: 25.0
+  victim_radius: [10.0, 135.0]
+  victim_sampling: area
+  dt: 0.2
+  max_steps: 1500
+  obs_extras: true
+  comms: true
+  packet_loss: 0.1
+  end_on_all_rescued: true
+  info_model: received
+  energy: {hover_w: 180.0, speed_w_per_ms: 6.0, payload_w: 20.0, capacity_wh: 74.0, initial_soc: [0.35, 1.0]}
+  reward: {mode: time, w_time: 1.0, w_rescue: 10.0, w_collision: 5.0, w_coverage: 0.0}
+n_drones: [3, 5, 10]
+episodes: 30
+seed_base: 11000
+baseline_params: configs/baseline_params_received.yaml
+baseline_setup: area
+out: outputs/eval/received_area
+methods:
+  - {name: random}
+  - {name: star_sweep}
+  - {name: lawnmower}
+  - {name: greedy}
+  - {name: gnn_ppo, checkpoints: "outputs/train/full_gnn_s*/final.pt"}
+  - {name: mha_ppo, checkpoints: "outputs/train/full_mha_s*/final.pt"}

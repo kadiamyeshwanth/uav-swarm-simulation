@@ -1,0 +1,17 @@
+# Env of the area setup in info_model received (baseline tuning, configs/RETRAIN_PROTOCOL.md).
+env:
+  n_drones: 5
+  n_victims: 5
+  acoustic_radius: 25.0
+  victim_radius: [10.0, 135.0]
+  victim_sampling: area
+  dt: 0.2
+  max_steps: 1500
+  obs_extras: true
+  comms: true
+  packet_loss: 0.1
+  end_on_all_rescued: true
+  info_model: received
+  energy: {hover_w: 180.0, speed_w_per_ms: 6.0, payload_w: 20.0, capacity_wh: 74.0, initial_soc: [0.35, 1.0]}
+  reward: {mode: time, w_time: 1.0, w_rescue: 10.0, w_collision: 5.0, w_coverage: 0.0}
+n_drones: [5, 3, 10]

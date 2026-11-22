@@ -107,3 +107,13 @@ Not multiplied by anything except `reward_scale: 1.0` in PPO (the old 0.1 belong
 - 22 Nov 2026, review note before any training (Claude, project session): the reward is selected on MHA and then used for GNN, which favours MHA; and the star-graph GNN has no multi-hop information, so "GNN vs MHA" here compares two ways of reading the same received messages, not graph communication in general. Both limits are stated with any result.
 - 22 Nov 2026, deviation reported by the learning session: after the protocol commit it ran one plumbing smoke not listed here (MHA-A config, seed 99, about 37k steps, then a ~2k-step resume check; outputs deleted). It saw training-time numbers and reports that it changed nothing because of them.
 - 22 Nov 2026, before the pilot: the simple Bernoulli table (`swarmsar/env/received.py`) is used, not Codex's channel; energy stays linear. Rescue events carry the true victim index, so duplicate reports are merged perfectly (declared assumption).
+- 22 Nov 2026, before any full-training step, after the pilot was read (learning session; owner said yes to full training):
+  - The pilot numbers are in `outputs/eval/pilot/`; GNN-A met the 1.10 x rule, MHA-A did not. Reward A for both encoders.
+  - **Run length 1,000,000 steps per run** (section 5 did not fix it), the same as the pilot, for both encoders: the deadline is Monday 06:00
+    and it is the length the go decision was made on. Configs: `configs/full_{mha,gnn}.yaml` = the pilot_*_a configs unchanged.
+  - **Training seeds 1, 2, 3 instead of 0, 1, 2.** Seed 0 was used in the pilot that chose the reward and triggered the go decision, so
+    reusing it would favour whichever encoder was lucky there. This deviates from section 5; seed 0's final checkpoints are not used.
+  - The final evaluation runs once on 11000-11029 only if all six runs have a final checkpoint; otherwise it does not run.
+  - Lawnmower and greedy are tuned in received mode on 5000-5029 for main, parity and area (same grid); main was tuned for the pilot.
+  - The primary analysis is `scripts/analyse_final.py`, written before the evaluation: 18 tests (2 encoders x 3 sizes x 3 setups) with Holm over all of them.
+    Everything else in the tables is exploratory.

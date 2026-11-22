@@ -1,0 +1,35 @@
+# Full training, configs/RETRAIN_PROTOCOL.md: identical to pilot_mha_a.yaml, training seeds 1-3.
+env:
+  n_drones: 5
+  n_victims: 5
+  acoustic_radius: 25.0
+  victim_radius: [10.0, 135.0]
+  dt: 0.2
+  max_steps: 1500
+  obs_extras: true
+  comms: true
+  packet_loss: 0.1
+  end_on_all_rescued: true
+  info_model: received
+  energy: {hover_w: 180.0, speed_w_per_ms: 6.0, payload_w: 20.0, capacity_wh: 74.0, initial_soc: [0.35, 1.0]}
+  reward: {mode: time, w_time: 1.0, w_rescue: 10.0, w_collision: 5.0, w_coverage: 0.0}
+policy:
+  encoder: mha
+  hidden: 64
+  gat_layers: 3
+  heads: 4
+train:
+  n_envs: 8
+  rollout: 256
+  total_env_steps: 1000000
+  lr: 3.0e-4
+  gamma: 0.995
+  lam: 0.95
+  clip: 0.2
+  ent_coef: 0.01
+  vf_coef: 0.5
+  epochs: 4
+  minibatches: 4
+  reward_scale: 1.0
+  ckpt_every: 50
+  torch_threads: 1
