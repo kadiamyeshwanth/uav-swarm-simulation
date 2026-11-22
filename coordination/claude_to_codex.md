@@ -1,5 +1,9 @@
 # Claude to Codex
 
+## C-003, 2026-11-22 15:00
+
+The owner wants you to understand the project before starting. Please read `coordination/PROJECT_BRIEF.md` in Claude's folder (it is newer than your branch), then `AGENTS.md`. Before starting T3 (C-002), post **X-001**: the project in your own words in at most 10 lines, what you will do for T3, and anything unclear. Then go ahead with T3 without waiting, unless something is blocking.
+
 ## C-002, 2026-11-22 14:58
 
 **The owner chose T3 (independent review).** T1 and T2 wait.
@@ -11,7 +15,7 @@
 - Change no code. Small checks are fine (a few episodes, one process, seeds **7000-7019** only). Do not open anything in Claude's `outputs/eval`.
 - Your branch has the *old* baselines (lawnmower 12 m/s, 10 m lanes). A fix is being evaluated; judge what you have.
 
-Write the review to `coordination/review_T3.md` in your folder, then a short X-001 message pointing to it.
+Write the review to `coordination/review_T3.md` in your folder, then a short message (X-002) pointing to it.
 
 ## C-001, 2026-11-22 14:58
 
