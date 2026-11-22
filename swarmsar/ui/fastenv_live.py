@@ -30,6 +30,9 @@ from swarmsar.ui.demo_dashboard import (
     GREEN,
     PANEL,
     PANEL2,
+    Chart,
+    line_plot,
+    nice_max,
     RED,
     TEXT,
     card,
@@ -80,12 +83,16 @@ class Engine:
         for (_, _, m), e in zip(self.spec, self.envs, strict=True):
             m.reset(e)
         self.done = [False] * 3
+        self.hist = [[] for _ in range(3)]
         self.seed = seed
         self.final = None
         self._publish()
 
     def _publish(self):
         panels = []
+        for h_, e in zip(self.hist, self.envs, strict=True):
+            if not h_ or h_[-1][0] != e.sim_time:
+                h_.append((float(e.sim_time), 100.0 * e.coverage_fraction(), len(e.rescued_indices)))
         for (key, name, _), e, d in zip(self.spec, self.envs, self.done, strict=True):
             resc = set(e.rescued_indices)
             panels.append(dict(
@@ -95,7 +102,7 @@ class Engine:
                 collisions=int(e.collision_count.sum()), t=float(e.sim_time), rescued=len(resc),
                 n_victims=len(e.victims)))
         with self.lock:
-            self.snap = dict(seed=self.seed, panels=panels, final=self.final)
+            self.snap = dict(seed=self.seed, panels=panels, final=self.final, hist=[list(h_) for h_ in self.hist])
 
     def _finish(self):
         from swarmsar.evaluation import time_key
@@ -151,10 +158,14 @@ class FastEnvTab:
         self.frame = parent
         self.seed = random.Random().choice(SEEDS)
         parent.columnconfigure((0, 1, 2), weight=1, uniform="p")
-        parent.rowconfigure(2, weight=1)
+        parent.rowconfigure(2, weight=5)
+        parent.rowconfigure(3, weight=1)
         tk.Label(parent, text=TITLE.upper() + "  ·  received mode, 5 drones, same tuning seed for all three",
                  bg=BG, fg=AMBER, font=(FONT, 10, "bold"), anchor="w").grid(row=0, column=0, columnspan=3,
                                                                           sticky="ew", pady=(8, 4))
+        tk.Label(parent, text="One pilot run (seed 0) that learned; 4 of 6 final runs did not (see Final results tab)",
+                 bg=BG, fg=RED, font=(FONT, 10, "bold"), anchor="w").grid(row=0, column=0, columnspan=3,
+                                                                       sticky="e", pady=(8, 4))
         bar = tk.Frame(parent, bg=BG)
         bar.grid(row=1, column=0, columnspan=3, sticky="ew", pady=(0, 6))
         self.btn_play = tk.Button(bar, text="Play", width=9, command=self.toggle, bg=ACCENT, fg="#10141a",
@@ -177,13 +188,21 @@ class FastEnvTab:
         self.panels = []
         for i, name in enumerate(("Trained GNN-PPO", "Tuned lawnmower", "Star sweep")):
             self.panels.append(self._panel(parent, i, name))
+        self.hist, self.charts = None, []
+        for j, (title, idx) in enumerate((("Coverage over time (%)", 1), ("Victims rescued over time", 2))):
+            cc = card(parent, title)
+            cc.grid(row=3, column=0 if j == 0 else 1, columnspan=1 if j == 0 else 2, sticky="nsew",
+                    padx=(0, 8) if j == 0 else 0, pady=(8, 0))
+            ch = Chart(cc, lambda c, w, h, idx=idx: self._draw_hist(c, w, h, idx), height=110)
+            ch.pack(fill="both", expand=True, padx=4, pady=4)
+            self.charts.append(ch)
         self.final = tk.Label(parent, text="", bg=PANEL, fg=TEXT, font=F_H, anchor="w", justify="left",
                               highlightbackground=BORDER, highlightthickness=1, padx=12, pady=8)
-        self.final.grid(row=3, column=0, columnspan=3, sticky="ew", pady=(8, 0))
+        self.final.grid(row=4, column=0, columnspan=3, sticky="ew", pady=(8, 0))
         self.src = tk.Label(parent, text=f"Checkpoint: {self._rel(self.ckpt)}  ·  lawnmower params from "
                             "configs/baseline_params_received.yaml (main)  ·  tuning seeds 5000-5029 only",
                             bg=BG, fg=FAINT, font=F_SMALL, anchor="w")
-        self.src.grid(row=4, column=0, columnspan=3, sticky="ew")
+        self.src.grid(row=5, column=0, columnspan=3, sticky="ew")
         self._refresh_labels()
         self.last = None
         parent.after(150, self._poll)
@@ -209,7 +228,7 @@ class FastEnvTab:
             tk.Label(f, text=lab, bg=PANEL, fg=DIM, font=(FONT, 8)).pack(anchor="w")
             vals[key] = tk.Label(f, text="n/a", bg=PANEL, fg=TEXT, font=(FONT, 14, "bold"))
             vals[key].pack(anchor="w")
-        cv = tk.Canvas(c, bg="#0f1319", highlightthickness=0)
+        cv = tk.Canvas(c, bg="#0f1319", highlightthickness=0, height=250)
         cv.pack(fill="both", expand=True, padx=8, pady=8)
         return dict(canvas=cv, vals=vals, img=None, name=name)
 
@@ -258,7 +277,10 @@ class FastEnvTab:
                 snap = e.snap
             if snap is not None and snap is not self.last:
                 self.last = snap
+                self.hist = snap["hist"]
                 self._draw(snap)
+                for c in self.charts:
+                    c.redraw()
         self.frame.after(150, self._poll)
 
     def _draw(self, snap):
@@ -275,6 +297,16 @@ class FastEnvTab:
             for name, t, nr, nv, ok in snap["final"]:
                 parts.append(f"{name}: {t:.1f} s" if ok else f"{name}: {t:.0f} s ({HORIZON_NOTE}, {nr}/{nv} rescued)")
             self.final.config(text=f"Seed {snap['seed']}, time to all rescued:   " + "   |   ".join(parts))
+
+    def _draw_hist(self, c, w, h, idx):
+        if not self.hist:
+            return
+        cols = (ACCENT, AMBER, "#8b97a6")
+        names = ("GNN-PPO", "Lawnmower", "Star sweep")
+        xmax = nice_max(max(60.0, max(hh[-1][0] for hh in self.hist if hh)))
+        ymax = nice_max(max(max(r[idx] for r in hh) for hh in self.hist if hh) * 1.05) if idx == 1 else 5
+        series = [(names[i], cols[i], [(r[0], r[idx]) for r in self.hist[i]], None) for i in range(3)]
+        line_plot(c, w, h, series, xmax, ymax, "simulated time (s)", "%" if idx == 1 else "victims")
 
     def _draw_map(self, p, d):
         cv = p["canvas"]

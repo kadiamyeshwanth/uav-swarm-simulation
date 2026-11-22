@@ -51,6 +51,58 @@ FOOTER = ("Live demo: victims are confirmed by a distance rule with a simulated 
           "Unreal demo uses the scripted star sweep; trained policies not yet run in Unreal (future work)")
 
 
+DEFAULT_FOG_DENSITY = 0.218   # configs/SCENARIOS.md "fog densities to test" for smoke; a parameter, NOT a visibility
+
+
+def scenario_hours() -> dict:
+    """Local solar hours of the clear and night presets from configs/scenarios.yaml."""
+    import yaml
+    sc = yaml.safe_load((ROOT / "configs" / "scenarios.yaml").read_text(encoding="utf-8"))["scenarios"]
+    return {"clear": float(sc["clear"]["time_of_day_h"]), "night": float(sc["night"]["time_of_day_h"])}
+
+
+def thermal_colour(im):
+    """Hot-colour rendering of an AirSim Infrared frame (display only; the frame itself is label-driven)."""
+    from PIL import ImageOps
+    g = ImageOps.autocontrast(im.convert("L"), cutoff=1)
+    return ImageOps.colorize(g, black="#06030c", mid="#c0392b", white="#fff4b8").convert("RGB")
+
+
+def spawn_offsets(client) -> dict:
+    """Per-vehicle spawn offsets (X, Y in metres) from AirSim's settings. In the packaged build
+    simGetVehiclePose and getMultirotorState both give drone-local positions, so the offset is
+    added to get the frame the mannequins (simGetObjectPose) are in. Any failure gives no offsets."""
+    import json
+    try:
+        veh = json.loads(client.getSettingsString()).get("Vehicles", {})
+        return {n: (float(v.get("X", 0.0)), float(v.get("Y", 0.0))) for n, v in veh.items()}
+    except Exception:
+        return {}
+
+
+class Tip:
+    """Minimal tooltip for a widget (also shown on disabled children of a frame)."""
+
+    def __init__(self, widget, text):
+        self.w, self.text, self.tw = widget, text, None
+        widget.bind("<Enter>", self.show, add="+")
+        widget.bind("<Leave>", self.hide, add="+")
+
+    def show(self, _e=None):
+        if self.tw or not self.text:
+            return
+        self.tw = tk.Toplevel(self.w)
+        self.tw.wm_overrideredirect(True)
+        self.tw.wm_geometry(f"+{self.w.winfo_rootx() + 10}+{self.w.winfo_rooty() + self.w.winfo_height() + 4}")
+        tk.Label(self.tw, text=self.text, bg=PANEL2, fg=TEXT, font=F_SMALL, relief="solid", borderwidth=1,
+                 padx=8, pady=4).pack()
+
+    def hide(self, _e=None):
+        if self.tw:
+            self.tw.destroy()
+            self.tw = None
+
+
 def fnum(x, nd=1):
     try:
         v = float(x)
@@ -120,7 +172,7 @@ def line_plot(c, w, h, series, xmax, ymax, xtitle, ytitle, hline=None, hline_lab
             c.create_line(*xy, fill=col, width=2, dash=dash or ())
         c.create_line(lx, xt + 8, lx + 18, xt + 8, fill=col, width=2, dash=dash or ())
         c.create_text(lx + 22, xt + 8, text=lab, fill=TEXT, font=F_SMALL, anchor="w")
-        lx += 36 + 7 * len(lab)
+        lx += 52 + 7 * len(lab)
 
 
 def card(parent, title=None, **kw):
@@ -152,6 +204,7 @@ class ReplaySource:
         self.soc = [rnd.uniform(0.6, 1.0) * 100 for _ in range(n)]
         self.cells, self.last_t = set(), 0.0
         self.coll = 0
+        self.conf = []
 
     def poll(self) -> Snapshot:
         t = (time.time() - self.t0) * 3.0  # 3x speed-up so a minute shows the whole story
@@ -176,10 +229,13 @@ class ReplaySource:
             for k, v in enumerate(self.victims):
                 if not v[2] and math.hypot(v[0] - x, v[1] - y) <= self.R:
                     v[2] = True
+                    self.conf.append(dict(victim=k + 1, drone=f"Drone{i + 1}", t=t,
+                                          dist=math.hypot(v[0] - x, v[1] - y)))
                     ev.append(f"Victim {k + 1} confirmed by Drone{i + 1} (distance rule)")
         cov = 100.0 * len(self.cells) / (80 * 80)  # 160 m x 160 m area, 2 m cells
         return Snapshot(t=t, drones=drones, victims=[tuple(v) for v in self.victims],
-                        collisions=self.coll, coverage=min(cov, 100.0), events=ev)
+                        collisions=self.coll, coverage=min(cov, 100.0), events=ev,
+                        confirmations=list(self.conf), frames={})
 
 
 class AirSimSource:
@@ -190,8 +246,9 @@ class AirSimSource:
     detail = "telemetry from the running simulator"
     battery_kind = "n/a"
 
-    def __init__(self, radius=10.0, area=160.0, ip="127.0.0.1", port=41451):
-        from swarmsar.sim.airsim_client import connect
+    def __init__(self, radius=10.0, area=160.0, ip="127.0.0.1", port=41451, fog_density=DEFAULT_FOG_DENSITY):
+        from swarmsar.sim.airsim_client import airsim, connect
+        self.asim = airsim
         self.c = connect(ip, port, timeout_s=10.0)
         self.names = sorted(self.c.listVehicles())
         objs = sorted(self.c.simListSceneObjects("Victim_.*"))
@@ -203,11 +260,81 @@ class AirSimSource:
         self.R, self.area, self.cells, self.t0 = radius, area, set(), time.time()
         self.coll_seen = {n: 0 for n in self.names}
         self.coll = 0
+        self.conf, self.cam_i = [], 0
+        self.fog_density, self.scene, self.cmds = fog_density, None, queue.Queue()
+        self.cam_mode = "rgb"
+        self.spawn = spawn_offsets(self.c)
+
+    # Scenario control: the UI thread only queues a request; this poll thread owns the AirSim client
+    # (not thread-safe) and applies it with the existing SceneController helpers. Look only: the mission
+    # and the distance rule are untouched.
+    def request_scene(self, mode: str) -> None:
+        self.cmds.put(mode)
+
+    def _apply_scene(self, mode: str) -> str:
+        try:
+            if self.scene is None:
+                from swarmsar.sim.scene import SceneController
+                self.scene = SceneController(self.c)
+            hours = scenario_hours()
+            if mode == "night":
+                self.scene.set_time_of_day(hours["night"])
+                self.scene.set_fog(0.0)
+                return f"Scenario: NIGHT (hour {hours['night']:g} from configs/scenarios.yaml), look only"
+            if mode == "fog":
+                self.scene.set_time_of_day(hours["clear"])
+                self.scene.set_fog(self.fog_density)
+                return (f"Scenario: FOG (density parameter {self.fog_density:g}, uncalibrated, not a visibility "
+                        f"in metres), look only")
+            self.scene.set_time_of_day(hours["clear"])
+            self.scene.set_fog(0.0)
+            return f"Scenario: {'RESET' if mode == 'reset' else 'DAY'} (hour {hours['clear']:g}, fog off)"
+        except Exception as e:  # never crash the dashboard on an RPC or config failure
+            return f"Scenario error ({mode}): {type(e).__name__}: {e}"
+
+    def set_camera(self, mode: str) -> None:
+        """rgb | thermal | both (UI thread sets a plain string; the poll thread reads it)."""
+        if mode in ("rgb", "thermal", "both"):
+            self.cam_mode = mode
+
+    def _frame(self):
+        """One drone's camera per poll (round robin), so polling stays fast. Thermal = AirSim's Infrared image,
+        which in this project is driven by segmentation labels (simulated, not a thermal measurement)."""
+        import io
+
+        from PIL import Image
+        n = self.names[self.cam_i % len(self.names)]
+        self.cam_i += 1
+        mode = getattr(self, "cam_mode", "rgb")
+        kinds = (["rgb"] if mode in ("rgb", "both") else []) + (["thermal"] if mode in ("thermal", "both") else [])
+        types = {"rgb": self.asim.ImageType.Scene, "thermal": self.asim.ImageType.Infrared}
+        r = self.c.simGetImages([self.asim.ImageRequest("0", types[k], False, True) for k in kinds], vehicle_name=n)
+        if not r or len(r) < len(kinds):
+            return {}
+        ims = []
+        for k, resp in zip(kinds, r, strict=False):
+            if not resp.image_data_uint8:
+                return {}
+            im = Image.open(io.BytesIO(resp.image_data_uint8)).convert("RGB")
+            ims.append(thermal_colour(im) if k == "thermal" else im)
+        if len(ims) == 1:
+            return {n: ims[0].resize((400, 300))}
+        both = Image.new("RGB", (640, 240))
+        for q, im in enumerate(ims):
+            both.paste(im.resize((320, 240)), (q * 320, 0))
+        return {n: both}
 
     def poll(self) -> Snapshot:
         drones, ev = {}, []
+        while True:
+            try:
+                ev.append(self._apply_scene(self.cmds.get_nowait()))
+            except queue.Empty:
+                break
         for n in self.names:
             p = self.c.simGetVehiclePose(n).position
+            ox, oy = self.spawn.get(n, (0.0, 0.0))
+            px, py = p.x_val + ox, p.y_val + oy      # drone-local pose + spawn offset = world frame
             st = self.c.getMultirotorState(vehicle_name=n)
             vel = st.kinematics_estimated.linear_velocity
             ci = self.c.simGetCollisionInfo(vehicle_name=n)
@@ -215,19 +342,27 @@ class AirSimSource:
                 self.coll_seen[n] = ci.time_stamp
                 self.coll += 1
                 ev.append(f"Collision: {n}")
-            drones[n] = dict(x=p.x_val, y=p.y_val, z=p.z_val, speed=math.hypot(vel.x_val, vel.y_val),
+            drones[n] = dict(x=px, y=py, z=p.z_val, speed=math.hypot(vel.x_val, vel.y_val),
                              battery=None, state="FLYING" if abs(p.z_val) > 1.0 else "GROUND")
             r = max(2.0, abs(p.z_val))
-            for gx in range(int(p.x_val - r) // 2, int(p.x_val + r) // 2 + 1):
-                for gy in range(int(p.y_val - r) // 2, int(p.y_val + r) // 2 + 1):
+            for gx in range(int(px - r) // 2, int(px + r) // 2 + 1):
+                for gy in range(int(py - r) // 2, int(py + r) // 2 + 1):
                     self.cells.add((gx, gy))
             for k, v in enumerate(self.v):
-                if not v[2] and math.hypot(v[0] - p.x_val, v[1] - p.y_val) <= self.R:
+                if not v[2] and math.hypot(v[0] - px, v[1] - py) <= self.R:
                     v[2] = True
+                    self.conf.append(dict(victim=k + 1, drone=n, t=time.time() - self.t0,
+                                          dist=math.hypot(v[0] - px, v[1] - py)))
                     ev.append(f"Victim {k + 1} confirmed by {n} (distance rule, R={self.R:g} m)")
         cov = 100.0 * len(self.cells) / (self.area / 2) ** 2
+        try:
+            frames = self._frame()
+        except Exception as e:  # a camera failure must not stop telemetry
+            frames = {}
+            ev.append(f"camera error: {type(e).__name__}")
         return Snapshot(t=time.time() - self.t0, drones=drones, victims=[tuple(v) for v in self.v],
-                        collisions=self.coll, coverage=min(cov, 100.0), events=ev)
+                        collisions=self.coll, coverage=min(cov, 100.0), events=ev,
+                        confirmations=list(self.conf), frames=frames)
 
 
 def _dpi_aware():
@@ -258,16 +393,22 @@ class Dashboard(tk.Tk):
         nb.pack(fill="both", expand=True, padx=12, pady=(0, 4))
         self.tab_live, self.tab_cmp = tk.Frame(nb, bg=BG), tk.Frame(nb, bg=BG)
         self.tab_pilot, self.tab_model = tk.Frame(nb, bg=BG), tk.Frame(nb, bg=BG)
-        self.tab_fe = tk.Frame(nb, bg=BG)
-        for f, t in ((self.tab_live, "Live mission"), (self.tab_fe, "FastEnv live"),
+        self.tab_fe, self.tab_cam = tk.Frame(nb, bg=BG), tk.Frame(nb, bg=BG)
+        self.tab_final = tk.Frame(nb, bg=BG)
+        for f, t in ((self.tab_live, "Live mission"), (self.tab_cam, "Drone cameras"),
+                     (self.tab_fe, "FastEnv live"),
                      (self.tab_cmp, "Comparison"),
+                     (self.tab_final, "Final results"),
                      (self.tab_pilot, "Pilot (tuning seeds)"), (self.tab_model, "Modelled curves")):
             nb.add(f, text=f"  {t}  ")
         self._build_live()
+        self._build_cams()
         self._build_compare()
         self._build_pilot()
         self._build_model()
         from swarmsar.ui.fastenv_live import DEFAULT_CKPT, FastEnvTab  # torch loads only on first Play
+        from swarmsar.ui.final_panel import FinalPanel
+        self.final_panel = FinalPanel(self.tab_final)
         self.fe_tab = FastEnvTab(self.tab_fe, gnn_ckpt or DEFAULT_CKPT)
         if source:
             threading.Thread(target=self._worker, daemon=True).start()
@@ -357,7 +498,106 @@ class Dashboard(tk.Tk):
                            state="disabled", wrap="word")
         self.log.pack(fill="both", expand=True, padx=8, pady=8)
         self.log.tag_config("t", foreground=FAINT)
+        self._build_scenario(t)
         self._log(f"Dashboard started in {self.source.mode if self.source else 'no-source'} mode")
+
+    # ── drone cameras ─────────────────────────────────────────────────────────
+    def _build_cams(self):
+        t = self.tab_cam
+        t.columnconfigure((0, 1, 2), weight=1, uniform="c")
+        t.rowconfigure((1, 2), weight=1, uniform="r")
+        live = self.source is not None and self.source.mode == "LIVE AIRSIM"
+        msg = ("Front camera (AirSim camera 0, Scene), one drone refreshed per poll." if live else
+               "DEMO REPLAY: no simulator running, so there is no camera video. In live mode this tab "
+               "streams each drone's real AirSim front camera.")
+        top = tk.Frame(t, bg=BG)
+        top.grid(row=0, column=0, columnspan=3, sticky="ew", pady=8)
+        tk.Label(top, text=msg, bg=BG, fg=GREEN if live else AMBER, font=(FONT, 10, "bold"), anchor="w"
+                 ).pack(side="left")
+        self.cam_btns = []
+        for label, mode in (("Both", "both"), ("Thermal", "thermal"), ("RGB", "rgb")):
+            b = tk.Button(top, text=label, width=8, relief="flat", bg=PANEL2, fg=TEXT, font=F_BODY,
+                          disabledforeground=FAINT, activebackground=BORDER, activeforeground=TEXT,
+                          state="normal" if live else "disabled", command=lambda m=mode: self._camera(m))
+            b.pack(side="right", padx=3)
+            self.cam_btns.append(b)
+        self.cam_note = tk.Label(top, text="", bg=BG, fg=DIM, font=F_SMALL)
+        self.cam_note.pack(side="right", padx=10)
+        self.cam_tiles, self.cam_imgs = {}, {}
+        n = len(self.source.names) if live else (self.source.n if self.source else 5)
+        names = list(self.source.names) if live else [f"Drone{i + 1}" for i in range(n)]
+        for i, nm in enumerate(names[:5]):
+            c = card(t, f"{nm}  ·  front camera")
+            c.grid(row=1 + i // 3, column=i % 3, sticky="nsew", padx=(0 if i % 3 == 0 else 8, 0),
+                   pady=(0, 8))
+            lb = tk.Label(c, text="no frame yet" if live else "no camera in replay", bg="#0f1319", fg=FAINT,
+                          font=F_SMALL)
+            lb.pack(fill="both", expand=True, padx=6, pady=6)
+            self.cam_tiles[nm] = lb
+        c = card(t, "Victim confirmations  (distance rule)")
+        c.grid(row=2, column=2, sticky="nsew", pady=(0, 8), padx=(8, 0))
+        cols = ("v", "d", "t", "m")
+        self.conf_tree = ttk.Treeview(c, columns=cols, show="headings", height=6)
+        for c_, w_, tt in (("v", 50, "Victim"), ("d", 70, "By"), ("t", 66, "Time (s)"), ("m", 90, "Distance (m)")):
+            self.conf_tree.heading(c_, text=tt)
+            self.conf_tree.column(c_, width=w_, anchor="w")
+        self.conf_tree.pack(fill="both", expand=True, padx=8, pady=8)
+
+    def _update_cams(self, s):
+        from PIL import ImageTk
+        for nm, im in (s.get("frames") or {}).items():
+            lb = self.cam_tiles.get(nm)
+            if lb is not None:
+                w = max(160, lb.winfo_width() - 4)
+                h = max(120, lb.winfo_height() - 4)
+                r = min(w / im.width, h / im.height)
+                ph = ImageTk.PhotoImage(im.resize((int(im.width * r), int(im.height * r))))
+                self.cam_imgs[nm] = ph  # keep a reference
+                lb.config(image=ph, text="")
+        conf = s.get("confirmations") or []
+        if len(conf) != len(self.conf_tree.get_children()):
+            self.conf_tree.delete(*self.conf_tree.get_children())
+            for c in conf:
+                self.conf_tree.insert("", "end", values=(f"V{c['victim']}", c["drone"].replace("Drone", "D"),
+                                                         f"{c['t']:.0f}", f"{c['dist']:.1f}"))
+
+    def _build_scenario(self, t):
+        live = self.source is not None and hasattr(self.source, "request_scene")
+        t.rowconfigure(2, weight=0)
+        bar = tk.Frame(t, bg=PANEL, highlightbackground=BORDER, highlightthickness=1)
+        bar.grid(row=2, column=0, columnspan=2, sticky="ew", pady=(8, 0))
+        tk.Label(bar, text="SCENARIO", bg=PANEL, fg=DIM, font=(FONT, 8, "bold")).pack(side="left", padx=(10, 8), pady=6)
+        self.scn_btns = []
+        for label, mode in (("Day", "day"), ("Night", "night"), ("Fog", "fog"), ("Reset", "reset")):
+            b = tk.Button(bar, text=label, width=8, relief="flat", bg=PANEL2, fg=TEXT, font=F_BODY,
+                          disabledforeground=FAINT, activebackground=BORDER, activeforeground=TEXT,
+                          state="normal" if live else "disabled",
+                          command=lambda m=mode: self._scene(m))
+            b.pack(side="left", padx=3, pady=6)
+            self.scn_btns.append(b)
+        if not live:
+            Tip(bar, "Scenario buttons work only in LIVE AIRSIM mode (they set the sun and fog in the running "
+                     "simulator). Disabled in replay.")
+            for b in self.scn_btns:
+                Tip(b, "Disabled in replay: needs a connected simulator (--live).")
+        tk.Label(bar, text="Visual mode only: detection/search performance not evaluated in night/fog",
+                 bg=PANEL, fg=AMBER, font=(FONT, 9, "bold")).pack(side="left", padx=14)
+
+    def _scene(self, mode):
+        self.source.request_scene(mode)
+        self._log(f"Scenario '{mode}' requested")
+        if mode in ("night", "fog"):
+            self._camera("both")   # show the simulated thermal view next to RGB where RGB is degraded
+
+    def _camera(self, mode):
+        if not hasattr(self.source, "set_camera"):
+            return
+        self.source.set_camera(mode)
+        note = {"rgb": "RGB only", "thermal": "SIMULATED THERMAL (AirSim infrared, label-driven)",
+                "both": "RGB | SIMULATED THERMAL (label-driven)"}[mode]
+        self.cam_note.config(text=f"View: {note}. Visual only: not used by the mission; detection not evaluated.",
+                             fg=AMBER if mode != "rgb" else DIM)
+        self._log(f"Camera view: {mode}")
 
     def _log(self, msg, t=None):
         self.log.config(state="normal")
@@ -468,6 +708,7 @@ class Dashboard(tk.Tk):
             self._log(e, s["t"])
         self.map.redraw()
         self.spark.redraw()
+        self._update_cams(s)
 
     # ── tab 2: comparison ─────────────────────────────────────────────────────
     def _build_compare(self):
@@ -719,6 +960,8 @@ def main():
     ap.add_argument("--live", action="store_true", help="connect to a running AirSim instead of replay")
     ap.add_argument("--drones", type=int, default=5, help="replay only")
     ap.add_argument("--confirm-radius", type=float, default=10.0, help="distance rule radius in metres")
+    ap.add_argument("--fog-density", type=float, default=DEFAULT_FOG_DENSITY,
+                    help="Fog button: density parameter 0..1 (uncalibrated, not a visibility in metres)")
     ap.add_argument("--gnn-checkpoint", default=None, help="GNN checkpoint for the FastEnv live tab")
     ap.add_argument("--no-source", action="store_true", help="static tabs only")
     a = ap.parse_args()
@@ -726,7 +969,7 @@ def main():
     if not a.no_source:
         if a.live:
             try:
-                src = AirSimSource(radius=a.confirm_radius)
+                src = AirSimSource(radius=a.confirm_radius, fog_density=a.fog_density)
             except Exception as e:  # fall back visibly, never silently
                 err = f"AirSim not reachable ({type(e).__name__}); showing replay"
         if src is None:

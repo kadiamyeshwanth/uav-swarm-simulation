@@ -181,14 +181,71 @@ def test_victims_for_a_seed_do_not_depend_on_the_slots(make_env):
 def test_drones_never_close_on_a_near_drone(make_env):
     env = make_env()
     env.reset()
-    env._positions = {d: [100.0 * k, 0.0, -25.0] for k, d in enumerate(env.drone_ids)}
-    env._positions["Drone2"] = [104.0, 0.0, -25.0]      # 4 m from Drone1's place
+    env._positions = {d: [1000.0 * (k + 1), 0.0, -25.0] for k, d in enumerate(env.drone_ids)}
     env._positions["Drone1"] = [100.0, 0.0, -25.0]
+    env._positions["Drone2"] = [104.0, 0.0, -25.0]                         # nearer than HARD_SEPARATION
+    env._velocities = {d: [0.0, 0.0, 0.0] for d in env.drone_ids}
     vx, vy = env._no_closing("Drone1", env._positions["Drone1"], 10.0, 2.0)
-    assert vx == pytest.approx(0.0) and vy == pytest.approx(2.0)          # only the closing part is removed
+    assert vx <= -env.BRAKE_GAIN * 2.0                                      # backs away
     assert env._no_closing("Drone1", env._positions["Drone1"], -10.0, 0.0) == (-10.0, 0.0)  # moving away is fine
     env._positions["Drone2"] = [150.0, 0.0, -25.0]
     assert env._no_closing("Drone1", env._positions["Drone1"], 10.0, 0.0) == (10.0, 0.0)
+
+
+def test_braking_starts_before_the_hard_separation(make_env):
+    env = make_env()
+    env.reset()
+    env._positions = {d: [1000.0 * (k + 1), 0.0, -25.0] for k, d in enumerate(env.drone_ids)}
+    env._positions["Drone1"] = [0.0, 0.0, -25.0]
+    for d in (8.0, 12.0, 20.0):
+        env._positions["Drone2"] = [d, 0.0, -25.0]
+        vx, _ = env._no_closing("Drone1", env._positions["Drone1"], 12.0, 0.0)
+        assert vx <= env.BRAKE_GAIN * (d - env.HARD_SEPARATION) + 1e-9
+
+
+@pytest.mark.parametrize("tau", [0.8, 2.0, 5.0])
+def test_two_drones_on_collision_course_stop_or_pass(make_env, tau):
+    """Head-on at patrol speed; drones reach a commanded speed only with a lag (as measured in AirSim)."""
+    env = make_env()
+    env.reset()
+    env._positions = {d: [1000.0 * (k + 2), 0.0, -25.0] for k, d in enumerate(env.drone_ids)}
+    p, v = {"Drone1": np.array([0.0, 0.0]), "Drone2": np.array([60.0, 0.0])}, {}
+    v["Drone1"], v["Drone2"] = np.array([6.0, 0.0]), np.array([-6.0, 0.0])
+    goal = {"Drone1": 1.0, "Drone2": -1.0}
+    dt, closest = 0.15, 60.0
+    for _ in range(600):
+        for d in p:
+            env._positions[d] = [float(p[d][0]), float(p[d][1]), -25.0]
+            env._velocities[d] = [float(v[d][0]), float(v[d][1]), 0.0]
+        cmd = {d: np.array(env._no_closing(d, env._positions[d], 12.0 * goal[d], 0.0)) for d in p}
+        for d in p:
+            v[d] = v[d] + (cmd[d] - v[d]) * (1 - math.exp(-dt / tau))
+            p[d] = p[d] + v[d] * dt
+        closest = min(closest, float(np.linalg.norm(p["Drone1"] - p["Drone2"])))
+    assert closest > 3.0
+    assert p["Drone1"][0] > p["Drone2"][0]                                  # they got past each other
+
+
+def test_a_drone_closing_too_fast_gets_a_reverse_command(make_env):
+    env = make_env()
+    env.reset()
+    env._positions = {d: [1000.0 * (k + 1), 0.0, -25.0] for k, d in enumerate(env.drone_ids)}
+    env._positions["Drone1"], env._positions["Drone2"] = [0.0, 0.0, -25.0], [10.0, 0.0, -25.0]
+    env._velocities["Drone1"] = [8.0, 0.0, 0.0]
+    assert env._no_closing("Drone1", env._positions["Drone1"], 0.0, 0.0)[0] < -5.0
+
+
+def test_braking_for_one_drone_does_not_push_into_another(make_env):
+    env = make_env()
+    env.reset()
+    env._positions = {d: [1000.0 * (k + 1), 0.0, -25.0] for k, d in enumerate(env.drone_ids)}
+    env._positions["Drone1"] = [0.0, 0.0, -25.0]
+    env._positions["Drone2"] = [7.0, 0.0, -25.0]
+    env._positions["Drone3"] = [0.0, -7.0, -25.0]
+    env._velocities = {d: [0.0, 0.0, 0.0] for d in env.drone_ids}
+    vx, vy = env._no_closing("Drone1", env._positions["Drone1"], 12.0, 0.0)
+    lim = env.BRAKE_GAIN * 1.0 + 1e-6
+    assert vx <= lim and -vy <= lim
 
 
 def test_audio_lock_keeps_its_distance_from_other_drones(make_env, fake_client):

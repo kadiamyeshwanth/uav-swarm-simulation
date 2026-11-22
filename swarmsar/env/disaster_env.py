@@ -97,7 +97,15 @@ class DisasterEnv:
     # the next command replaces it anyway.
     COMMAND_HOLD_S   = 0.5
     SEPARATION_DIST  = 14.0    # m, minimum inter-drone distance
-    HARD_SEPARATION  = 6.0     # m, inside this a drone never moves toward another
+    HARD_SEPARATION  = 6.0     # m, the distance drones are braked to; nearer than this they back away
+    # Measured in AirSim (54 000 steps): a drone accelerates by about (command - speed) / 5 s, so a zero command
+    # does not stop it. Speed toward another drone is limited to what can be shed in half the distance left, and a
+    # drone above its limit gets a reverse command.
+    BRAKE_GAIN       = 0.5     # 1/s, limit close to HARD_SEPARATION (and the back-away speed inside it)
+    BRAKE_RANGE      = 35.0    # m, no braking for drones further away (12 m/s closing needs about 24 m)
+    BRAKE_DECEL      = 1.5     # m/s^2 each drone is assumed to brake with
+    BRAKE_OVERDRIVE  = 3.0     # reverse command per m/s of actual speed above the limit
+    SIDESTEP_MAX     = 3.0     # m/s to the right when braking, so drones meeting head-on pass each other
     MIN_GROUND_CLEAR = 12.0    # m, pull up if ground is closer than this
     BATTERY_DELEGATE = 20.0    # %, trigger energy delegation
     BATTERY_HEALTHY  = 40.0    # %, minimum battery to take over a task
@@ -709,19 +717,42 @@ class DisasterEnv:
         return sep_vx, sep_vy
 
     def _no_closing(self, drone: str, pos: List[float], vx: float, vy: float) -> Tuple[float, float]:
-        """Remove the part of a command that moves toward a drone closer than HARD_SEPARATION."""
+        """Limit the command's speed toward each other drone so it can stop at HARD_SEPARATION.
+
+        Nearer than that the limit is negative: the drone backs away. Braking drones also step to
+        their right (same side for both), so two that meet head-on pass instead of stopping face to face.
+        """
+        near, own = [], self._velocities.get(drone, (0.0, 0.0, 0.0))
         for other in self.drone_ids:
             if other == drone:
                 continue
             op = self._positions[other]
             dx, dy = op[0] - pos[0], op[1] - pos[1]
             dist = math.hypot(dx, dy)
-            if 0.5 < dist < self.HARD_SEPARATION:
-                closing = (vx * dx + vy * dy) / dist
-                if closing > 0.0:
-                    vx -= closing * dx / dist
-                    vy -= closing * dy / dist
-        return vx, vy
+            if 1e-6 < dist < self.BRAKE_RANGE:
+                ux, uy, gap = dx / dist, dy / dist, dist - self.HARD_SEPARATION
+                limit = self.BRAKE_GAIN * gap
+                if gap > 0.0:
+                    limit = min(limit, math.sqrt(self.BRAKE_DECEL * gap))
+                over = own[0] * ux + own[1] * uy - limit
+                if over > 0.0:
+                    limit -= self.BRAKE_OVERDRIVE * over
+                near.append((ux, uy, limit))
+        step = 0.0
+        for ux, uy, limit in near:
+            cut = vx * ux + vy * uy - limit
+            if cut > 0.0:
+                side = min(cut, self.SIDESTEP_MAX)
+                if side > step:                              # one sidestep, for the strongest braking
+                    step, sx, sy = side, uy, -ux
+        if step > 0.0:
+            vx, vy = vx + step * sx, vy + step * sy
+        for _ in range(3):                                   # a cut for one drone can undo another's
+            for ux, uy, limit in near:
+                cut = vx * ux + vy * uy - limit
+                if cut > 0.0:
+                    vx, vy = vx - cut * ux, vy - cut * uy
+        return self._clamp_speed(vx, vy)
 
     def _execute_reroute(self, drone: str) -> None:
         """Fly a rerouted drone to its target; release it on arrival."""
