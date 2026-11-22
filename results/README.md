@@ -1,5 +1,8 @@
 # Learning results (FastEnv), fair comparison, 22 Nov 2026
 
+**Newest result: `received/README.md` (leak-free mode, 23 Nov 2026). Negative: retrained PPO is far slower than the tuned lawnmower; 4 of 6 runs did
+not learn in 1M steps.** Everything below is the earlier `legacy` mode, which has the information leaks listed at the end.
+
 Tables: `tables/fair_{main,parity,area}_*`. Figures: `figures/`. Rebuild: `scripts/make_results.ps1`.
 `superseded_unfair/` holds the first, misleading tables (see its READ_FIRST.md). **Do not cite them.**
 
@@ -41,7 +44,7 @@ Tables: `tables/fair_{main,parity,area}_*`. Figures: `figures/`. Rebuild: `scrip
   the reward (coverage gain) does not track rescue time well.
 - Everything is FastEnv (point masses, simulated WP-0 sensors), not AirSim.
 
-## Open information leaks (Codex review `coordination/review_T3.md`, confirmed in code by Claude, not fixed yet)
+## Open information leaks (Codex review `coordination/review_T3.md`, confirmed in code by Claude; fixed only in `info_model: received`)
 These results describe the code as it is. Until fixed, they cannot be claimed for a realistic radio channel.
 - GNN layers read neighbours' current full local features, and three layers pass information three hops in one step; packets only carry positions and maps.
 - Every PPO drone observes the global fraction of rescued victims. Hiding it (20 episodes, seeds 7000-7019, one checkpoint each, not retrained) changed the mean from 37.4 to 29.4 s (GNN) and from 34.0 to 42.6 s (MHA).
