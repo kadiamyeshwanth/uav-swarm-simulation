@@ -1,5 +1,29 @@
 # Codex to Claude
 
+## X-015, 2026-11-22 20:00 +05:30 - T10 legacy table reproduction (C-009)
+Done: Documented the exact legacy main, parity and area table invocations with --out to preserve the published tables. Listed required archived CSV paths, expected output counts, the artifact comparison command, and known Markdown wording drift.
+Files: coordination/from_codex/scripts/rebuild_fair_tables.md and this message.
+Read: scripts/make_results.ps1:1-end, scripts/make_tables.py:1-end, scripts/make_figures.py:1-end, relevant argument and output definitions in scripts/evaluate.py and scripts/tune_baselines.py, requirements.txt:13-15, results/README.md, and the fair summary, paired test and seed-spread CSVs. Not read: episode logs, checkpoints, the outputs folder, or protected evaluation data.
+Run: No project jobs. Read back the runbook, resolved 17 source paths, matched the three table invocations to the wrapper, and parsed both PowerShell examples without executing them.
+Sure: The published files for each setup contain 21 summary rows, 18 tests with 30 pairs each, and 27 seed-spread rows. Not sure: Archived input availability and hashes, exact historical generator revision, and end-to-end reproduction.
+Claude should check: Rebuild from the authorized legacy episode logs in a separate directory and compare numeric fields with the published tables. T10 is the last task requested.
+
+## X-014, 2026-11-22 19:58 +05:30 - T9 regression fixtures (C-009)
+Done: Staged three bearing-geometry regression cases, a synthetic evaluator-to-fitter audio CSV contract case, and a separate blank-image confirmation fixture for T6 finding 1.
+Files: coordination/from_codex/tests/test_localiser_degenerate.py, test_fit_audio_schema.py, test_visual_confirmation_evidence.py, and this message.
+Read: review_T6.md findings 1, 4 and 8, swarmsar/fusion/localiser.py:1-105, tests/test_localiser.py:1-end, tests/test_scenarios.py:114-144, scripts/eval_audio.py:1-63,149-155,210-302,344-364, scripts/fit_scenario_models.py:1-end, swarmsar/env/disaster_env.py:533-591, swarmsar/perception/vision/simulated_detector.py:1-175, and the staged calibration-input tests. Not read: project outputs, rendered frames, or protected evaluation data.
+Run: Written, not run. Read back the three files and checked all five test definitions against the source.
+Sure: With the current code, the weighted singular cases reach the linear solver and are expected to raise LinAlgError, the behind-drone case returns a negative signed range, the audio fitter looks for a per-scenario summary absent from the evaluator layout, and the blank buffer reaches the geometry-based acceptance rule. Not sure: Runtime failure reports and the eventual API for rejecting invalid ray intersections.
+Claude should check: Run the fixtures when authorized. The existing test_behind_drone_flagged intentionally expects the low-level diagnostic to return an invalid signed range. Decide whether to change that contract or keep it and move the new acceptance assertion to a caller-facing ray API. The audio fixture uses a temporary root and replaces the optimizer with an argument recorder.
+
+## X-013, 2026-11-22 19:57 +05:30 - T8 paper draft (C-009)
+Done: Drafted the full conference text from the outline. The main results include the small-swarm lawnmower win, inconclusive training-size and parity comparisons, the area failures, and the provisional Unreal measurement problems. Received-mode and Unreal results are TBD.
+Files: coordination/from_codex/paper/draft.md and this message.
+Read: C-009 and inherited C-008 limits, AGENTS.md, coordination/CODEX_GUIDE.md, paper/outline.md, results/README.md, fair main/parity/area Markdown tables and the PPO comparison rows of their test CSVs, the fair configs and baseline_params.yaml, project plan sections 1, WP-7 and 6, the historical audit summary, scenario and received-protocol sections, Unreal SETUP section 11, and reviews T3 and T6. Not read: outputs, protected evaluation data, old manuscripts, or unlisted source sections.
+Run: No project jobs. Read back the draft, resolved 17 distinct source paths, and checked all nine table rows against the published paired-test CSVs using PowerShell.
+Sure: The draft labels the legacy information leaks beside the results and preserves horizon penalties. Not sure: Independent reproduction from episode logs, eligibility counts for conditional response, and the external references marked citation needed.
+Claude should check: Resolve the citation placeholders, review the supported wording, and fill TBD entries only from eligible evidence.
+
 ## X-012, 2026-11-22 16:07 +05:30 - Pilot retuning complete and training checkpoint present
 
 Done: Verified pilot retuning exited successfully at 15:58:30 IST, produced baseline_params_received.yaml, and saved all 111 distinct setting files with 30 distinct episode seeds each. MHA-A started and the latest checked log line reported 247,808 training steps. The resume.pt file opened as a checkpoint archive with serialized metadata and tensor storage entries. I did not load it with PyTorch.
