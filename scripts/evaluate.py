@@ -52,8 +52,13 @@ def _job(args):
     from swarmsar.env.fast_env import FastEnv
     from swarmsar.evaluation import env_config_for, make_method, run_episode
 
-    name, base, ckpt, train_seed, env_cfg, env_over, n, seeds, scenario = args
-    method = make_method(base, checkpoint=ckpt, seed=0)
+    name, base, ckpt, train_seed, env_cfg, env_over, n, seeds, scenario, params = args[:10]
+    if len(args) > 10:      # resumable configs: one file per finished job
+        from swarmsar import jobcache
+
+        jobcache.run_cached(args[10], lambda: _job(args[:10]))
+        return pd.read_csv(args[10], float_precision="round_trip").to_dict("records")
+    method = make_method(base, checkpoint=ckpt, seed=0, params=params)
     over = {**(env_over or {}), "n_drones": n}
     if scenario is not None:
         over["scenario"] = scenario
@@ -109,6 +114,14 @@ def main() -> None:
         if not scenarios:
             raise SystemExit("[eval] no calibrated scenario to evaluate")
 
+    # Tuned baseline parameters (scripts/tune_baselines.py), keyed method -> swarm size.
+    tuned = {}
+    if cfg.get("baseline_params"):
+        pfile = paths.REPO_ROOT / cfg["baseline_params"]
+        if not pfile.exists():
+            raise SystemExit(f"[eval] {pfile} missing: run scripts/tune_baselines.py first")
+        tuned = yaml.safe_load(pfile.read_text(encoding="utf-8"))["setups"][cfg["baseline_setup"]]
+
     jobs = []
     used = []
     for m in cfg["methods"]:
@@ -131,8 +144,17 @@ def main() -> None:
             used.append({"method": name, "checkpoint": ck, "train_seed": tseed})
             for scn in scenarios:
                 for n in sizes:
-                    jobs.append((name, "ppo" if ck else base, ck, tseed, cfg["env"], m.get("env"), n, seeds, scn))
+                    jobs.append((name, "ppo" if ck else base, ck, tseed, cfg["env"], m.get("env"), n, seeds, scn,
+                                 tuned.get(base, {}).get(n)))
 
+    parts = []
+    if cfg.get("baseline_params"):     # resumable: finished jobs survive a power loss
+        from swarmsar import jobcache
+
+        code = jobcache.code_sha()
+        parts = [jobcache.job_path(out / "parts", (*j, code, jobcache.file_sha(j[2]) if j[2] else "")) for j in jobs]
+        jobs = [(*j, p) for j, p in zip(jobs, parts, strict=True)]
+        print(f"[eval] {sum(p.exists() for p in parts)} of {len(parts)} jobs already finished", flush=True)
     print(f"[eval] {len(jobs)} jobs × {episodes} episodes → {out}", flush=True)
     rows = []
     with ProcessPoolExecutor(max_workers=args.workers) as ex:
@@ -142,7 +164,10 @@ def main() -> None:
             print(f"[eval] {r[0]['method']:>16}{tag} n={r[0]['n_drones']:>2} seed={r[0]['train_seed']!s:>2}: "
                   f"success {pd.DataFrame(r)['rescue_success_rate'].mean():.3f}, "
                   f"t_all {pd.DataFrame(r)['time_to_all_rescued_s'].mean():.1f}s", flush=True)
-    df = pd.DataFrame(rows)
+    if parts:
+        df = jobcache.load(parts)
+    else:
+        df = pd.DataFrame(rows)
     path = out / "episodes.csv"
     if args.methods and path.exists():   # partial re-run: replace only those methods
         old = pd.read_csv(path)

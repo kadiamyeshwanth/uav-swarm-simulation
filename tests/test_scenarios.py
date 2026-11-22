@@ -139,5 +139,6 @@ def test_fitter_recovers_parameters():
 
 def test_eval_scenarios_config_matches_spec():
     cfg = yaml.safe_load((REPO / "configs" / "eval_scenarios.yaml").read_text(encoding="utf-8"))
-    assert cfg["scenarios"] == ["clear", "forest", "smoke", "night", "fire"] == list(load_specs())
+    assert cfg["scenarios"] == ["clear", "forest", "night"]   # smoke, fire dropped (configs/SCENARIOS.md)
+    assert set(cfg["scenarios"]) <= set(load_specs())
     assert cfg["n_drones"] == [5] and cfg["episodes"] == 30 and cfg["env"]["sensor_model"] == "measured"

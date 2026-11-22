@@ -26,7 +26,7 @@ import pandas as pd  # noqa: E402
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 
-from make_tables import METHOD_ORDER, mean_ci  # noqa: E402
+from make_tables import METHOD_ORDER, mean_ci, per_episode  # noqa: E402
 from swarmsar import paths  # noqa: E402
 
 # Validated categorical palette (fixed order, colour follows the method)
@@ -91,7 +91,7 @@ def learning_curves(train_dir: Path, out: Path, smooth: int = 20) -> None:
 
 
 def eval_figure(csv: Path, out: Path, name: str) -> None:
-    df = pd.read_csv(csv)
+    df = per_episode(pd.read_csv(csv))   # training seeds averaged per episode
     metrics = [("time_to_all_rescued_s", "Time to all rescued (s, censored at 300)"),
                ("rescue_success_rate", "Rescue success rate"),
                ("coverage_pct", "Coverage at episode end (%)"),
@@ -120,7 +120,7 @@ def eval_figure(csv: Path, out: Path, name: str) -> None:
     handles, labels = axes[0].get_legend_handles_labels()
     fig.legend(handles, labels, loc="lower center", ncol=min(len(methods), 7), fontsize=8,
                bbox_to_anchor=(0.5, -0.08))
-    fig.suptitle(f"FastEnv evaluation ({name}): mean ± 95% CI over episodes", fontsize=10, color=INK, x=0.01,
+    fig.suptitle(f"FastEnv evaluation ({name}): mean ± 95% CI over episode seeds", fontsize=10, color=INK, x=0.01,
                  ha="left")
     fig.tight_layout()
     save(fig, out, f"eval_{name}")
@@ -129,7 +129,7 @@ def eval_figure(csv: Path, out: Path, name: str) -> None:
 def main() -> None:
     ap = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     ap.add_argument("--train", default="outputs/train")
-    ap.add_argument("--evals", nargs="*", default=["main", "parity", "area"])
+    ap.add_argument("--evals", nargs="*", default=["fair_main", "fair_parity", "fair_area"])
     ap.add_argument("--out", default="results/figures")
     args = ap.parse_args()
     out = paths.REPO_ROOT / args.out

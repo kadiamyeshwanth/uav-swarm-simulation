@@ -40,9 +40,9 @@ class PPOMethod:
         return a[0].numpy()
 
 
-def make_method(name: str, checkpoint: Optional[str] = None, seed: int = 0):
+def make_method(name: str, checkpoint: Optional[str] = None, seed: int = 0, params: Optional[dict] = None):
     if name in BASELINES:
-        return make_baseline(name, seed=seed)
+        return make_baseline(name, seed=seed, **(params or {}))
     if checkpoint is None:
         raise ValueError(f"method {name!r} needs a checkpoint")
     return PPOMethod(checkpoint)

@@ -1,5 +1,5 @@
-# Disaster scenarios: every method × 5 scenarios × 30 paired episodes, 5 drones.
-# All five scenarios (clear included) use the MEASURED sensor models from
+# Disaster scenarios: every method × 3 scenarios × 30 paired episodes, 5 drones.
+# All three scenarios (clear included) use the MEASURED sensor models from
 # configs/scenario_sensor_models.yaml (scripts/fit_scenario_models.py), so they are
 # comparable with each other. evaluate.py refuses to run a scenario that is not
 # calibrated yet (or skips it with --skip-uncalibrated). The main results
@@ -17,7 +17,9 @@ env:
   sensor_model: measured
   energy: {hover_w: 180.0, speed_w_per_ms: 6.0, payload_w: 20.0, capacity_wh: 74.0, initial_soc: [0.35, 1.0]}
   reward: {mode: paper, coverage: 0.5, speed2: 0.005, rescue: 200.0, collision: 100.0}
-scenarios: [clear, forest, smoke, night, fire]
+# NOT FAIR YET: lawnmower/greedy run at their untuned defaults (12 m/s, 10 m lanes) while the
+# policies may fly 15 m/s. Tune them per scenario (scripts/tune_baselines.py) before comparing.
+scenarios: [clear, forest, night]   # smoke and fire dropped for now (owner, 22 Nov 2026; configs/SCENARIOS.md)
 n_drones: [5]
 episodes: 30
 seed_base: 1000

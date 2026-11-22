@@ -98,11 +98,11 @@ def lawnmower_waypoints(n: int, R: float, spacing: float = LANE_SPACING) -> List
 class LawnmowerPolicy:
     action_mode = "direct"
 
-    def __init__(self, speed: float = 12.0, arrive: float = 3.0):
-        self.speed, self.arrive = speed, arrive
+    def __init__(self, speed: float = 12.0, arrive: float = 3.0, spacing: float = LANE_SPACING):
+        self.speed, self.arrive, self.spacing = speed, arrive, spacing
 
     def reset(self, env) -> None:
-        wps = lawnmower_waypoints(env.n, env.PATROL_RADIUS)
+        wps = lawnmower_waypoints(env.n, env.PATROL_RADIUS, self.spacing)
         # Assign strips to drones by start position (minimises crossing at take-off)
         starts = np.array([w[0] for w in wps])
         order_strips = np.argsort(starts[:, 0])
@@ -162,6 +162,6 @@ BASELINES = {
 }
 
 
-def make_baseline(name: str, seed: int = 0):
+def make_baseline(name: str, seed: int = 0, **params):
     cls = BASELINES[name]
-    return cls(seed=seed) if cls is RandomPolicy else cls()
+    return cls(seed=seed, **params) if cls is RandomPolicy else cls(**params)

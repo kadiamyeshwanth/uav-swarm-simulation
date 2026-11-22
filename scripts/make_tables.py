@@ -3,11 +3,10 @@
     python scripts/make_tables.py                      # outputs/eval/main → results/tables
     python scripts/make_tables.py --eval outputs/eval/parity --name parity
 
-For every (swarm size, method): mean and 95% CI half-width (Student t over
-episodes; for learned methods the episodes of all training seeds are pooled,
-and the across-seed std of the per-seed means is reported separately). Also a
-significance table vs the lawnmower baseline: Welch t-test and Mann–Whitney U
-on time-to-all-rescued, Holm-corrected across all comparisons.
+For every (swarm size, method): mean and 95% CI half-width (Student t) over
+episode seeds, after averaging the training seeds of a learned method per
+episode. Tests vs the lawnmower baseline are paired by episode seed (bootstrap
+CI of the difference, Wilcoxon signed-rank, Holm-corrected over the table).
 
 Writes <out>/<name>_summary.csv, <name>_table.md, <name>_table.tex,
 <name>_tests.csv and <name>_seed_spread.csv.
@@ -42,6 +41,12 @@ METRICS = [
 GROUP = "n_drones"
 GROUP_LABEL = {"n_drones": "Drones", "scenario": "Scenario"}
 GROUP_TEX = {"n_drones": "$N$", "scenario": "Scenario"}
+NOTE = (
+    "Speeds: learned policies, random and tuned lawnmower/greedy may command up to 15 m/s (tuned settings: "
+    "configs/baseline_params.yaml); star_sweep is DisasterEnv's scripted 12 m/s patrol and is not tuned. "
+    "gnn_ppo_nocomm is trained and evaluated without any inter-drone messages, which also removes the scripted "
+    "rescue broadcasts, coverage-map sharing and battery hand-overs. Time to all rescued counts 300 s for "
+    "unfinished episodes (Censored column).\n")
 METHOD_ORDER = ["random", "star_sweep", "lawnmower", "greedy", "mha_ppo", "gnn_ppo", "gnn_ppo_nocomm"]
 
 
@@ -70,11 +75,13 @@ def holm(p: np.ndarray) -> np.ndarray:
 
 def summarise(df: pd.DataFrame) -> pd.DataFrame:
     rows = []
+    ep = per_episode(df)
     for (n, method), g in df.groupby([GROUP, "method"]):
-        row = {GROUP: n, "method": method, "episodes": len(g),
+        e = ep[(ep[GROUP] == n) & (ep["method"] == method)]
+        row = {GROUP: n, "method": method, "episodes": len(e), "runs": len(g),
                "train_seeds": g["train_seed"].nunique() if g["train_seed"].notna().any() else 0}
         for key, _, _, _ in METRICS:
-            m, h, k = mean_ci(g[key])
+            m, h, k = mean_ci(e[key])
             row[f"{key}_mean"], row[f"{key}_ci95"], row[f"{key}_n"] = m, h, k
         row["collision_free_episode_rate"] = 1.0 - g["collision_episode"].mean()
         row["collisions_per_1000_drone_steps"] = 1000.0 * g["collisions"].sum() / g["drone_steps"].sum()
@@ -118,30 +125,34 @@ def to_latex(s: pd.DataFrame) -> str:
     return "\n".join(out) + "\n"
 
 
+def per_episode(df: pd.DataFrame) -> pd.DataFrame:
+    """One row per (group, method, episode seed): training seeds of a learned method share
+    the same episodes, so they are averaged, never counted as independent samples."""
+    num = [c for c in df.select_dtypes("number").columns if c not in (GROUP, "seed", "train_seed")]
+    return df.groupby([GROUP, "method", "seed"])[num].mean().reset_index()
+
+
 def tests_vs(df: pd.DataFrame, ref: str = "lawnmower", key: str = "time_to_all_rescued_s") -> pd.DataFrame:
+    """Paired (same episode seed) differences to `ref`: bootstrap 95% CI, Wilcoxon, Holm over the table."""
+    e = per_episode(df)
+    rng = np.random.default_rng(0)
     rows = []
-    for n, g in df.groupby(GROUP):
-        base = g[g["method"] == ref][key].dropna().values
-        if len(base) < 2:
+    for n, g in e.groupby(GROUP):
+        p = g.pivot(index="seed", columns="method", values=key)
+        if ref not in p:
             continue
-        for method, h in g.groupby("method"):
-            if method == ref:
+        for method in p.columns.drop(ref):
+            d = (p[method] - p[ref]).dropna().to_numpy()
+            if len(d) < 2:
                 continue
-            x = h[key].dropna().values
-            if len(x) < 2:
-                continue
-            t = stats.ttest_ind(x, base, equal_var=False)
-            u = stats.mannwhitneyu(x, base, alternative="two-sided")
-            pooled = math.sqrt((x.var(ddof=1) + base.var(ddof=1)) / 2) or math.nan
-            rows.append({GROUP: n, "method": method, "reference": ref, "metric": key,
-                         "mean": x.mean(), "ref_mean": base.mean(), "diff": x.mean() - base.mean(),
-                         "cohens_d": (x.mean() - base.mean()) / pooled,
-                         "shapiro_p": stats.shapiro(x).pvalue if len(x) >= 3 else math.nan,
-                         "welch_p": t.pvalue, "mannwhitney_p": u.pvalue})
+            bs = rng.choice(d, (10000, len(d))).mean(axis=1)
+            rows.append({GROUP: n, "method": method, "reference": ref, "metric": key, "n_pairs": len(d),
+                         "mean": p[method].mean(), "ref_mean": p[ref].mean(), "diff": d.mean(),
+                         "diff_lo": np.percentile(bs, 2.5), "diff_hi": np.percentile(bs, 97.5),
+                         "wilcoxon_p": stats.wilcoxon(d).pvalue if np.any(d) else 1.0})
     t = pd.DataFrame(rows)
     if len(t):
-        t["welch_p_holm"] = holm(t["welch_p"].values)
-        t["mannwhitney_p_holm"] = holm(t["mannwhitney_p"].values)
+        t["wilcoxon_p_holm"] = holm(t["wilcoxon_p"].values)
     return t
 
 
@@ -168,8 +179,9 @@ def main() -> None:
     GROUP = "scenario" if "scenario" in df.columns else "n_drones"
     s = summarise(df)
     s.to_csv(out / f"{args.name}_summary.csv", index=False)
-    md = (f"Source: `{args.eval}/episodes.csv` ({len(df)} episodes). Mean ± 95% CI (t) over episodes; "
-          f"learned methods pool all training seeds.\n\n" + to_markdown(s))
+    md = (f"Source: `{args.eval}/episodes.csv` ({len(df)} episodes). Mean ± 95% CI (t) over episode seeds; "
+          f"the training seeds of a learned method are averaged per episode, not counted as extra samples.\n\n"
+          + to_markdown(s) + "\n" + NOTE)
     (out / f"{args.name}_table.md").write_text(md, encoding="utf-8")
     (out / f"{args.name}_table.tex").write_text(to_latex(s), encoding="utf-8")
     tests_vs(df).to_csv(out / f"{args.name}_tests.csv", index=False)
