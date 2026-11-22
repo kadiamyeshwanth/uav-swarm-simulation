@@ -19,7 +19,23 @@ speech-present labels. Noise-only false-alarm rate and per-block runtime
 Outputs (default outputs/audio/):
   doa_trials.csv, doa_vs_snr.csv, vad_vs_snr.csv, summary.json, audio_eval.png
 
+Scenario mode (``--scenarios all`` or a list of names) instead runs the env
+wrapper ``AudioSimulator(scenario=..., fresh_synthesis=True)`` at physical
+levels: one survivor, the drone at 5-90 m (random bearing and yaw, order
+shuffled), ``--trials`` 0.512 s steps per distance, plus 300 noise-only steps
+for the false-alarm rate. All scenarios share the seed (common random
+numbers), so differences come from the background noise alone. Outputs in
+outputs/audio/scenarios/:
+  detection_vs_distance.csv  scenario x distance: P(correct) = detected with DoA
+                             within 15 deg, P(detect) = any detection (includes
+                             false alarms), both with 95 % Wilson CI,
+                             DoA error stats, range estimate, VAD precision/recall
+  scenario_summary.csv       per scenario: pooled VAD P/R, false alarms,
+                             distance where P(correct) drops below 0.9 / 0.5
+  scenario_trials.csv, summary.json, audio_scenarios.png/.pdf
+
 Usage:
+  venv_fresh\Scripts\python.exe scripts/eval_audio.py --scenarios all [--trials 200]
   venv_fresh\\Scripts\\python.exe scripts/eval_audio.py [--trials 200] [--seed 0]
 """
 
@@ -38,6 +54,7 @@ import numpy as np
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
 
+from swarmsar.perception.audio.background import SCENARIOS_YAML, _load_yaml  # noqa: E402
 from swarmsar.perception.audio.doa import MusicDoA, angle_error_deg          # noqa: E402
 from swarmsar.perception.audio.pipeline import analyze                       # noqa: E402
 from swarmsar.perception.audio.signals import (FS, Source, frame_labels,      # noqa: E402
@@ -188,13 +205,188 @@ def plot(summary, vad_rows, path: Path):
     plt.close(fig)
 
 
+# ── scenario mode ────────────────────────────────────────────────────────────
+
+DISTANCES = [5, 10, 15, 20, 30, 40, 50, 60, 75, 90]
+CORRECT_DEG = 15.0   # a detection counts as correct if its DoA is within this of the true bearing
+SCEN_COLORS = ["#2a78d6", "#eb6834", "#1baf7a", "#eda100", "#e87ba4"]   # fixed categorical order
+
+
+def wilson(k: int, n: int, z: float = 1.96):
+    if n == 0:
+        return (np.nan, np.nan)
+    p = k / n
+    d = 1 + z * z / n
+    c = (p + z * z / (2 * n)) / d
+    h = z * np.sqrt(p * (1 - p) / n + z * z / (4 * n * n)) / d
+    return (c - h, c + h)
+
+
+def run_scenario(name: str, trials: int, seed: int, fa_steps: int = 300):
+    a = AudioSimulator(acoustic_radius=60.0, seed=seed, scenario=name, fresh_synthesis=True)
+    a.set_survivor_positions([])
+    fa = [a.detect_doa(0.0, 0.0)[0] for _ in range(fa_steps)]      # also warms up the noise reference
+    a.set_survivor_positions([(0.0, 0.0)])
+    rng = np.random.default_rng(seed + 1000)
+    order = [(d, t) for d in DISTANCES for t in range(trials)]
+    rng.shuffle(order)
+    rows = []
+    for d, t in order:
+        phi = rng.uniform(-np.pi, np.pi)
+        yaw = rng.uniform(-np.pi, np.pi)
+        x, y = d * np.cos(phi), d * np.sin(phi)
+        det, doa = a.detect_doa(x, y, yaw=yaw)
+        lab = frame_labels(a.last_truth_active)
+        act = a.last_vad[:len(lab)]
+        lab = lab[:len(act)]
+        rows.append({
+            "scenario": name, "distance_m": d, "trial": t, "detected": int(det),
+            "correct": int(det and angle_error_deg(doa, phi + np.pi) <= CORRECT_DEG),
+            "err_deg": float(angle_error_deg(doa, phi + np.pi)) if det else np.nan,
+            "range_est_m": a.get_range_estimate() if det else np.nan,
+            "snr_band_db_est": a.get_snr_db(),
+            "vad_tp": int((act & lab).sum()), "vad_fp": int((act & ~lab).sum()),
+            "vad_fn": int((~act & lab).sum()), "speech_frames": int(lab.sum()),
+        })
+    return rows, float(np.mean(fa))
+
+
+def summarise_scenario(rows, fa_rate):
+    per_d = []
+    for d in DISTANCES:
+        sub = [r for r in rows if r["distance_m"] == d]
+        k, n = sum(r["detected"] for r in sub), len(sub)
+        e = np.array([r["err_deg"] for r in sub if r["detected"]])
+        rg = np.array([r["range_est_m"] for r in sub if r["detected"]])
+        tp, fp, fn = (sum(r[f"vad_{x}"] for r in sub) for x in ("tp", "fp", "fn"))
+        kc = sum(r["correct"] for r in sub)
+        lo, hi = wilson(k, n)
+        clo, chi = wilson(kc, n)
+        per_d.append({
+            "scenario": sub[0]["scenario"], "distance_m": d, "trials": n,
+            "p_correct": kc / n, "p_correct_ci_lo": clo, "p_correct_ci_hi": chi,
+            "p_detect": k / n, "p_detect_ci_lo": lo, "p_detect_ci_hi": hi,
+            "doa_mean_err_deg": float(e.mean()) if e.size else np.nan,
+            "doa_median_err_deg": float(np.median(e)) if e.size else np.nan,
+            "doa_p90_err_deg": float(np.percentile(e, 90)) if e.size else np.nan,
+            "range_est_median_m": float(np.median(rg)) if rg.size else np.nan,
+            "vad_precision": tp / (tp + fp) if tp + fp else np.nan,
+            "vad_recall": tp / max(tp + fn, 1),
+        })
+
+    def range_at(level):
+        """Distance where P(correct) first drops below ``level`` (linear interpolation)."""
+        prev = None
+        for r in per_d:
+            if r["p_correct"] < level:
+                if prev is None:
+                    return 0.0
+                d0, p0, d1, p1 = prev["distance_m"], prev["p_correct"], r["distance_m"], r["p_correct"]
+                return d0 + (p0 - level) / (p0 - p1) * (d1 - d0)
+            prev = r
+        return float(DISTANCES[-1])   # never dropped below: at least the largest tested distance
+
+    tp, fp, fn = (sum(r[f"vad_{x}"] for r in rows) for x in ("tp", "fp", "fn"))
+    e = np.array([r["err_deg"] for r in rows if r["detected"]])
+    summary = {
+        "scenario": rows[0]["scenario"],
+        "vad_precision": tp / max(tp + fp, 1), "vad_recall": tp / max(tp + fn, 1),
+        "noise_only_false_alarm_rate": fa_rate,
+        "range_p90_m": range_at(0.9), "range_p50_m": range_at(0.5),
+        "doa_median_err_deg_all": float(np.median(e)) if e.size else np.nan,
+        "doa_mean_err_deg_all": float(np.mean(e)) if e.size else np.nan,
+    }
+    return per_d, summary
+
+
+def plot_scenarios(per_d_all, names, path: Path):
+    import matplotlib
+    matplotlib.use("Agg")
+    import matplotlib.pyplot as plt
+    import matplotlib.ticker
+
+    ink, muted, grid = "#1f1f1e", "#6b6a64", "#e4e3dd"
+    markers = ["o", "s", "^", "D", "v"]
+    plt.rcParams.update({"font.size": 9, "axes.edgecolor": muted, "axes.labelcolor": ink,
+                         "xtick.color": muted, "ytick.color": muted})
+    fig, (ax1, ax2) = plt.subplots(1, 2, figsize=(9.0, 3.6), constrained_layout=True)
+    for i, name in enumerate(names):
+        rs = [r for r in per_d_all if r["scenario"] == name]
+        d = [r["distance_m"] for r in rs]
+        kw = dict(color=SCEN_COLORS[i % len(SCEN_COLORS)], marker=markers[i % 5], ms=4.5, lw=1.8,
+                  ls="--" if name == "night" else "-", markeredgecolor="white",
+                  markeredgewidth=0.8, label=name)
+        ax1.plot(d, [r["p_correct"] for r in rs], **kw)
+        ax1.fill_between(d, [r["p_correct_ci_lo"] for r in rs], [r["p_correct_ci_hi"] for r in rs],
+                         color=kw["color"], alpha=0.12, lw=0)
+        ax2.plot(d, [r["doa_median_err_deg"] for r in rs], **kw)
+    ax1.set_ylim(0, 1.03)
+    ax1.set_ylabel(f"P(detect, DoA within {CORRECT_DEG:g} deg) per step")
+    ax1.set_title("Voice detection vs distance", color=ink, loc="left")
+    ax2.set_yscale("log")
+    ax2.set_yticks([0.5, 1, 2, 5, 10, 20, 50])
+    ax2.yaxis.set_major_formatter(matplotlib.ticker.FormatStrFormatter("%g"))
+    ax2.yaxis.set_minor_formatter(matplotlib.ticker.NullFormatter())
+    ax2.set_ylabel("Median DoA error, detected steps (deg)")
+    ax2.set_title("DoA error vs distance", color=ink, loc="left")
+    for ax in (ax1, ax2):
+        ax.set_xlabel("Drone-to-survivor distance (m)")
+        ax.grid(True, color=grid, lw=0.6)
+        ax.set_axisbelow(True)
+        ax.spines[["top", "right"]].set_visible(False)
+    ax1.legend(frameon=False, fontsize=8, title="scenario (night = clear for audio)",
+               title_fontsize=7.5, loc="lower left")
+    fig.savefig(path, dpi=200)
+    fig.savefig(path.with_suffix(".pdf"))
+    plt.close(fig)
+
+
+def main_scenarios(names, trials, seed, out: Path):
+    out.mkdir(parents=True, exist_ok=True)
+    t0 = time.time()
+    all_rows, per_d_all, summaries = [], [], []
+    for name in names:
+        rows, fa = run_scenario(name, trials, seed)
+        per_d, summ = summarise_scenario(rows, fa)
+        all_rows += rows
+        per_d_all += per_d
+        summaries.append(summ)
+        print(f"{name:7s} VAD P={summ['vad_precision']:.3f} R={summ['vad_recall']:.3f}  "
+              f"FA={summ['noise_only_false_alarm_rate']:.3f}  correct-range(P>=0.9)={summ['range_p90_m']:.0f} m  "
+              f"range(P>=0.5)={summ['range_p50_m']:.0f} m  DoA median={summ['doa_median_err_deg_all']:.2f} deg",
+              flush=True)
+    write_csv(out / "scenario_trials.csv", all_rows)
+    write_csv(out / "detection_vs_distance.csv", per_d_all)
+    write_csv(out / "scenario_summary.csv", summaries)
+    plot_scenarios(per_d_all, names, out / "audio_scenarios.png")
+    commit = subprocess.run(["git", "rev-parse", "HEAD"], cwd=ROOT, capture_output=True, text=True).stdout.strip()
+    with open(out / "summary.json", "w") as f:
+        json.dump({"scenarios": names, "trials_per_distance": trials, "distances_m": DISTANCES,
+                   "seed": seed, "block_s": 0.512, "acoustic_radius_m": 60.0,
+                   "spl_reference": "shout 88 dB SPL at 1 m", "scenarios_yaml": str(SCENARIOS_YAML),
+                   "git_commit": commit, "wall_time_s": round(time.time() - t0, 1)}, f, indent=2)
+    print(f"\nP(correct: detected, DoA within {CORRECT_DEG:g} deg) / P(any detection) per distance:")
+    for name in names:
+        print(f"  {name:7s} " + " ".join(f"{r['distance_m']:>3d}m:{r['p_correct']:.2f}/{r['p_detect']:.2f}"
+                                         for r in per_d_all if r["scenario"] == name))
+    print(f"Wrote {out}")
+
+
 def main():
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("--trials", type=int, default=200)
     ap.add_argument("--seed", type=int, default=0)
     ap.add_argument("--duration", type=float, default=1.0, help="seconds per trial")
-    ap.add_argument("--out", type=Path, default=ROOT / "outputs" / "audio")
+    ap.add_argument("--out", type=Path, default=None,
+                    help="output dir (default outputs/audio, or outputs/audio/scenarios)")
+    ap.add_argument("--scenarios", nargs="+", default=None,
+                    help="scenario mode: 'all' or names from configs/scenarios.yaml")
     args = ap.parse_args()
+    if args.scenarios:
+        names = list(_load_yaml(str(SCENARIOS_YAML))) if args.scenarios == ["all"] else args.scenarios
+        main_scenarios(names, args.trials, args.seed, args.out or ROOT / "outputs" / "audio" / "scenarios")
+        return
+    args.out = args.out or ROOT / "outputs" / "audio"
     args.out.mkdir(parents=True, exist_ok=True)
 
     t0 = time.time()

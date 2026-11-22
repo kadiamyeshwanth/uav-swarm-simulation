@@ -133,6 +133,7 @@ class AudioSimulator:
         # Evaluation only (never read by the pipeline): speech-present mask of
         # the nearest source in the last block, for VAD precision/recall.
         self.last_truth_active: Optional[np.ndarray] = None
+        self.last_vad: Optional[np.ndarray] = None   # per-frame VAD decisions of the last block
 
         self.survivor_positions: List[Tuple[float, float]] = []
         self._last_frame: Optional[AudioFrame] = None
@@ -267,6 +268,7 @@ class AudioSimulator:
             self._noise_cov = res.noise_cov if self._noise_cov is None else \
                 0.7 * self._noise_cov + 0.3 * res.noise_cov
 
+        self.last_vad = res.vad
         f = AudioFrame(rotor_hz=rhz, vad_frames=int(res.vad.sum()),
                        energy_noise=res.noise_band_power)
         if res.vad.any():
