@@ -149,13 +149,22 @@ Live check on the packaged build (2026-11-21): `DisasterEnv` reset places the ma
 - Sun: the default time of day gives strong glare; demos call `scene.set_time_of_day(12)`.
 - Mixamo poses (waving, partly hidden) and dust are dropped for the Monday deadline.
 
-## 11. Disaster scenarios (configs/scenarios.yaml) ✅
+## 11. Disaster scenarios (configs/scenarios.yaml) - NOT ready for the paper
+
+**Read first (corrections, 22 Nov):**
+1. **Forest frames are invalid.** Median victim size is 140 px in forest vs 144 px in clear, so there is essentially no occlusion, although `frames.csv` lists 0.34-0.79. That column is the *target* passed to `apply_scenario`, never measured per frame. The canopy calibration used one mesh (ScotsPine_01) with yaw tied to direction, seen straight down; the pool alternates two meshes, scenes use random yaw, and frames are oblique. Do not fit forest curves from them.
+2. **Thermal recall 1.0 is by construction.** Victim IDs (200+k, IR 219) were chosen because they exceed the detector threshold (200) on a background of 0; at the default IDs (100+k, IR ~154) recall at that threshold would be ~0. Not evidence of thermal performance. Thermal precision mainly reflects how many hot spots were placed.
+3. **The map lighting changed for every scenario and for no scenario.** Making the sun/SkyLight Movable with real-time capture took one fixed view from 42.4 to 19.6 mean luminance. Env logic is unchanged; rendered images are not.
+4. **Fog was calibrated on the build before that lighting change.** It was the fourth metric tried; the limits (rms <= 4, target luminance <= 150) were set after seeing the data; only 3 of 9 densities were accepted, and 30 m is interpolated. Re-measure.
+5. **Night:** -5 deg was not the darkest setting tested (2 deg: 3.0, -5 deg: 3.6, -20 deg: 16.6). Why the trees look lit is untested; the sun shining from below the horizon is as plausible as the foliage material.
+6. **208 frames = 16 scenes x 13 distances, one seed.** Frames within a scene are not independent; fit and test by scene. "In view" means >= 1 px (all frames have >= 36 px).
+7. **YOLO recall 0 has no established cause** (mannequin, viewpoint, size and exposure were not separated). Clear frames average 52.6 luminance.
 
 **Map additions** (editor scripts, run with `-ExecCmds="py <script>"`):
 - `unreal/scripts/add_scenario_pools.py`: pool actors parked at UE (-3500 m, -3500 m, +500 m) and moved at runtime with `simSetObjectPose`: 40 Scots pines, 8 `P_Fire` + 8 `P_Smoke` emitters (Starter Content, copied into `Content/StarterContent`), 10 hot-spot discs. AirSim cannot create particle systems at runtime, so everything is pre-placed and cooked.
 - `unreal/scripts/fix_scenario_lighting.py`: sun (DirectionalLight) and SkyLight made Movable (SkyLight real-time capture on); fire/smoke emitters scaled ×5 (at ×1 the ~1 m flames vanish in the grass from the air).
 
-**Runtime** (`swarmsar/sim/scene.py`): `SceneController.apply_scenario(name, rng, victims)` sets the sun, fog, victim poses (standing/lying only; "sitting" needs Mixamo), canopy trees, fire/smoke ≥ 25 m from every victim and hot spots. `DisasterEnv(scenario=None)` is unchanged; `DisasterEnv(scenario="fire")` builds the scenario on each reset.
+**Runtime** (`swarmsar/sim/scene.py`): `SceneController.apply_scenario(name, rng, victims)` sets the sun, fog, victim poses (standing/lying only; "sitting" needs Mixamo), canopy trees, fire/smoke ≥ 25 m from every victim and hot spots. `DisasterEnv(scenario=None)` logic is unchanged (its rendering is not, see correction 3); `DisasterEnv(scenario="fire")` builds the scenario on each reset.
 
 **Measured calibration** (`scripts/calibrate_scenarios.py` → `unreal/maps/scenario_calibration.json`; run in ComputerVision mode via `scripts\launch_capture.ps1`, because a SimpleFlight drone falls back to its old setpoint after `simSetVehiclePose`):
 
@@ -166,9 +175,9 @@ Live check on the packaged build (2026-11-21): `DisasterEnv` reset places the ma
 | Tree height | 13.1 m → forest capture altitude 23.1 m (tree top + 10 m) | side view, segmentation, pinhole |
 | Canopy occlusion vs trunk offset | 0.94 at 7.5 m, 0.80 at 8.0 m, 0.41 at 8.5 m, 0.08 at 9.0 m, 0 beyond (inside the crown 0.7–0.98, not monotonic; only the edge is used) | victim pixels hidden, 4 directions × 2 poses |
 | Fog density → visibility | 0.01 → 152 m, 0.02 → 58 m, 0.05 → 24 m (smoke 30 m → 0.043, fire 60 m → 0.020) | Koschmieder fit with fog colour per density on a dark pine at 10–40 m; densities ≥ 0.1 rejected (fog as dark as the pine, rms ≥ 7) |
-| Night | `simSetTimeOfDay` has no effect in this map (identical luminance 12/18/20/23/02 h); the sun is rotated directly: elevation from a 45° latitude solar model, held at −5° below the horizon (measured darkest; frame luminance 64.7 at 60° → 3.6 at −5°) | frame luminance vs sun elevation |
+| Night | `simSetTimeOfDay` has no effect in this map (identical luminance 12/18/20/23/02 h); the sun is rotated directly: elevation from a 45° latitude solar model, held at −5° below the horizon (not the darkest tested, see correction 5; frame luminance 64.7 at 60°, 3.0 at 2°, 3.6 at −5°, 16.6 at −20°) | frame luminance vs sun elevation |
 
-Known limitations: the Kite pine foliage stays visibly lit at night; with trees in the scene the capture altitude is max(25 m, tree top + 10 m) = 25 m (12 m above the 13 m canopy).
+Known limitations: the pines stay visibly lit at night (cause untested); with trees in the scene the capture altitude is max(25 m, tree top + 10 m) = 25 m (12 m above the 13 m canopy).
 
 **Screenshots:** `unreal/screenshots/scenarios/<name>_{close,overview}_{rgb,seg,ir}.png`, `contact_sheet.png`, `scenarios.json` (`scripts/scenario_screenshots.py`).
 

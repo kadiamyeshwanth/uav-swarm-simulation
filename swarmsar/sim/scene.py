@@ -125,8 +125,8 @@ class SceneController:
         AirSim's ``simSetTimeOfDay`` has no effect in this map (measured: identical frame
         luminance at 12/18/20/23/02 h), so the map's Movable DirectionalLight is rotated
         directly. Elevation from a simple solar model (latitude 45 deg, equinox); below the
-        horizon it is held at NIGHT_SUN_ELEVATION_DEG, the measured darkest setting (UE lights
-        the scene from below at steeper negative angles)."""
+        horizon it is held at NIGHT_SUN_ELEVATION_DEG (frames get brighter again at -20 deg; the
+        cause is untested)."""
         sun = self._sun()
         if sun is None:                                  # map without a movable sun: AirSim's own API
             h = int(hour) % 24
@@ -319,7 +319,7 @@ HOT_SPOT_MIN_VICTIM_DIST_M = 10.0
 AROUND_TREE_DIST_M = (4.0, 9.0)       # extra trees near each victim (dense / sparse cover)
 FOREST_CLEARANCE_M = 10.0             # forest capture flies this far above the measured tree top
 SUN_LATITUDE_DEG = 45.0
-NIGHT_SUN_ELEVATION_DEG = -5.0        # measured darkest sun setting in SwarmSAR_Mountain (mean lum 3.6)
+NIGHT_SUN_ELEVATION_DEG = -5.0        # mean lum 3.6; 2 deg gave 3.0 and -20 deg 16.6 (cause of the rise untested)
 CALIBRATION_PATH = Path(__file__).resolve().parents[2] / "unreal" / "maps" / "scenario_calibration.json"
 
 

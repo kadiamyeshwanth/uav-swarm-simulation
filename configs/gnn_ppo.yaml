@@ -2,7 +2,7 @@
 env: &env
   n_drones: 5
   n_victims: 5
-  acoustic_radius: 25.0        # m (WP-0 value 60 m makes every method find everyone in ~30 s)
+  acoustic_radius: 25.0        # m (WP-0 value is 60 m; there the scripted sweeps all finish in ~20-35 s, random does not)
   victim_radius: [10.0, 135.0]
   dt: 0.2
   max_steps: 1500              # 300 sim-seconds

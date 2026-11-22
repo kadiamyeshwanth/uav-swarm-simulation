@@ -80,9 +80,19 @@ def save_id_color_map(folder: PathLike, id_color_map: Mapping[int, Sequence[int]
         json.dumps({str(k): [int(c) for c in v[:3]] for k, v in id_color_map.items()}, indent=2))
 
 
-def iter_samples(folder: PathLike) -> Iterator[Sample]:
-    """Yield every complete (scene + seg) frame in ``folder``, sorted by stem."""
+BACKGROUND_RGB = (0, 0, 0)   # segmentation colour of ID 0 (every untagged mesh)
+
+
+def iter_samples(folder: PathLike, id_color_map: Optional[Mapping] = None) -> Iterator[Sample]:
+    """Yield every complete (scene + seg) frame in ``folder``, sorted by stem.
+
+    ``id_color_map`` (if given) overrides both the folder map and per-frame meta maps.
+    A victim colour equal to the background colour is rejected: it would turn the whole
+    background into one giant "victim" box (seen in a capture that recorded the colour
+    from a stale segmentation frame).
+    """
     folder = Path(folder)
+    override = parse_id_color_map(id_color_map) if id_color_map else None
     map_path = folder / "id_color_map.json"
     folder_map = parse_id_color_map(json.loads(map_path.read_text())) if map_path.exists() else {}
     for scene_path in sorted(folder.glob("*_scene.png")):
@@ -93,9 +103,16 @@ def iter_samples(folder: PathLike) -> Iterator[Sample]:
         ir_path = folder / f"{stem}_ir.png"
         meta_path = folder / f"{stem}_meta.json"
         meta = json.loads(meta_path.read_text()) if meta_path.exists() else {}
-        cmap = parse_id_color_map(meta["id_color_map"]) if "id_color_map" in meta else folder_map
+        if override is not None:
+            cmap = override
+        else:
+            cmap = parse_id_color_map(meta["id_color_map"]) if "id_color_map" in meta else folder_map
         if not cmap:
             raise ValueError(f"no id_color_map for frame {stem} in {folder}")
+        bad = [k for k, v in cmap.items() if tuple(v) == BACKGROUND_RGB]
+        if bad:
+            raise ValueError(f"frame {stem} in {folder}: victim ID(s) {bad} mapped to the background "
+                             f"colour {BACKGROUND_RGB}; fix the capture's id_color_map or pass an override")
         ir = None
         if ir_path.exists():
             ir = cv2.imread(str(ir_path), cv2.IMREAD_GRAYSCALE)

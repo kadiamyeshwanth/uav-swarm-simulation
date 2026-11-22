@@ -52,6 +52,7 @@ def run(
     ir_threshold=200,
     ir_min_area: int = 20,
     weights: Optional[str] = None,
+    id_color_map: Optional[Dict] = None,
 ) -> List[Dict]:
     """Evaluate and write the CSVs; returns the summary rows."""
     yolo = None
@@ -64,7 +65,7 @@ def run(
 
     pairs: Dict[str, list] = {d: [] for d in detectors}
     per_image_rows: List[Dict] = []
-    for s in iter_samples(data):
+    for s in iter_samples(data, id_color_map):
         gts = segmentation_to_boxes(s.seg, s.id_color_map, min_pixels=min_gt_pixels)
         dets_by: Dict[str, List[Box]] = {}
         if yolo is not None:
@@ -115,7 +116,14 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
     ap.add_argument("--ir-threshold", default="200", help="int, or 'otsu'")
     ap.add_argument("--ir-min-area", type=int, default=20)
     ap.add_argument("--weights", default=None, help="YOLO weights (default weights/yolov8n.pt)")
+    ap.add_argument("--id-color-map", default=None,
+                    help='victim ID→RGB override, JSON text or a .json path, e.g. \'{"200": [107, 68, 190]}\'')
     args = ap.parse_args(argv)
+    cmap = None
+    if args.id_color_map:
+        import json
+        text = args.id_color_map
+        cmap = json.loads(Path(text).read_text() if text.strip().endswith(".json") else text)
 
     out = args.out or paths.output_dir("vision")
     if args.fixture:
@@ -130,7 +138,7 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
         ap.error(f"unknown detector(s): {', '.join(sorted(bad))}")
 
     summary = run(data, out, tag, dets, args.conf, args.iou, args.min_gt_pixels, ir_thr,
-                  args.ir_min_area, args.weights)
+                  args.ir_min_area, args.weights, cmap)
     if not summary:
         print("[eval_vision] no detector produced results (no frames, or no IR / YOLO)")
     for row in summary:

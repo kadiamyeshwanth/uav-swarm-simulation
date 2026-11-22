@@ -57,14 +57,18 @@ def victim_colour(c, victim, seg_id):
     """Segmentation colour AirSim uses for ``seg_id`` (measured: tag on/off, diff the images)."""
     c.simSetSegmentationObjectID(victim, 0, True)
     time.sleep(0.3)
+    grab(c)                                              # discard: stale capture after a change
     _, seg0, _ = grab(c)
     c.simSetSegmentationObjectID(victim, seg_id, True)
     time.sleep(0.3)
+    grab(c)
     _, seg1, _ = grab(c)
     diff = np.any(seg0 != seg1, axis=2)
     if not diff.any():
         return None
-    return [int(v) for v in np.median(seg1[diff], axis=0)]
+    col = [int(v) for v in np.median(seg1[diff], axis=0)]
+    background = [int(v) for v in np.median(seg0.reshape(-1, 3), axis=0)]
+    return None if col == background else col           # a stale frame yields the background colour
 
 
 def main():

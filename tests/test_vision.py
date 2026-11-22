@@ -85,6 +85,24 @@ def test_detect_hot_blobs_three_channel_and_otsu():
     assert detect_hot_blobs(np.full((10, 10), 50, np.uint8), threshold=200) == []
 
 
+def test_thermal_scenario_calibration_hotspot_is_false_positive():
+    """Measured IR (unreal/maps/scenario_calibration.json): victim ID 200 → ≈219, hot spot ID 255
+    → ≈244, default victim ID 100 → ≈154. Only victim IDs are in the colour map, so a hot spot
+    can never be ground truth; at the calibrated 205 threshold it is a thermal false positive."""
+    seg = np.zeros((80, 100, 3), np.uint8)
+    ir = np.zeros((80, 100), np.uint8)
+    seg[10:30, 10:20] = (107, 68, 190)          # victim, ID 200
+    ir[10:30, 10:20] = 219
+    seg[50:60, 70:80] = (1, 2, 3)               # hot spot, ID 255 (not in the victim map)
+    ir[50:60, 70:80] = 244
+    ir[40:60, 30:40] = 154                      # victim on the default ID 100 path
+    gts = segmentation_to_boxes(seg, {200: (107, 68, 190)})
+    dets = [b.box for b in detect_hot_blobs(ir, threshold=205, min_area=20)]
+    assert len(gts) == 1 and len(dets) == 2     # ID-100 victim is invisible at 205
+    m = evaluate([(dets, gts)], conf_threshold=0.5)
+    assert (m.tp, m.fp, m.fn) == (1, 1, 0)
+
+
 # ── metrics ───────────────────────────────────────────────────────────────────
 def test_metrics_perfect_and_empty():
     gts = [Box(0, 0, 10, 10), Box(20, 20, 30, 30)]
@@ -204,6 +222,17 @@ def test_eval_script_on_fixture(tmp_path):
         assert float(rows[0][k]) == pytest.approx(1.0)
     per_image = list(csv.DictReader(open(out / "fixture_per_image.csv")))
     assert len(per_image) == 4
+
+
+def test_background_colour_victim_rejected_and_override(tmp_path):
+    import json
+
+    make_synthetic_fixture(tmp_path, n_frames=2)
+    (tmp_path / "id_color_map.json").write_text(json.dumps({"1": [0, 0, 0]}))
+    with pytest.raises(ValueError, match="background"):
+        list(iter_samples(tmp_path))
+    samples = list(iter_samples(tmp_path, {"1": [255, 0, 0]}))
+    assert samples[0].id_color_map == {1: (255, 0, 0)}
 
 
 def test_eval_script_rejects_unknown_detector(tmp_path):
