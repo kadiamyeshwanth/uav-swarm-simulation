@@ -47,7 +47,8 @@ METRICS = [("time_to_all_rescued_s", "Time to all rescued (s)", True),
            ("rescue_success_rate", "Rescue success rate", False)]  # (key, title, lower is better)
 SETUPS = {"main": "Main (trained setup)", "parity": "Parity (original settings)", "area": "Area (uniform victims)"}
 FOOTER = ("Live demo: victims are confirmed by a distance rule with a simulated detector on mannequins. "
-          "The trained policies were never run in Unreal. All comparison results are FastEnv (point-mass) simulations.")
+          "The trained policies were never run in Unreal. All comparison results are FastEnv (point-mass) simulations.\n"
+          "Unreal demo uses the scripted star sweep; trained policies not yet run in Unreal (future work)")
 
 
 def fnum(x, nd=1):
@@ -239,7 +240,7 @@ def _dpi_aware():
 
 # ── application ───────────────────────────────────────────────────────────────
 class Dashboard(tk.Tk):
-    def __init__(self, source=None, source_error=""):
+    def __init__(self, source=None, source_error="", gnn_ckpt=None):
         super().__init__()
         self.title("SwarmSAR Mission Control")
         k = self.winfo_fpixels("1i") / 96.0  # design size is 1366x768 logical pixels
@@ -257,13 +258,17 @@ class Dashboard(tk.Tk):
         nb.pack(fill="both", expand=True, padx=12, pady=(0, 4))
         self.tab_live, self.tab_cmp = tk.Frame(nb, bg=BG), tk.Frame(nb, bg=BG)
         self.tab_pilot, self.tab_model = tk.Frame(nb, bg=BG), tk.Frame(nb, bg=BG)
-        for f, t in ((self.tab_live, "Live mission"), (self.tab_cmp, "Comparison"),
+        self.tab_fe = tk.Frame(nb, bg=BG)
+        for f, t in ((self.tab_live, "Live mission"), (self.tab_fe, "FastEnv live"),
+                     (self.tab_cmp, "Comparison"),
                      (self.tab_pilot, "Pilot (tuning seeds)"), (self.tab_model, "Modelled curves")):
             nb.add(f, text=f"  {t}  ")
         self._build_live()
         self._build_compare()
         self._build_pilot()
         self._build_model()
+        from swarmsar.ui.fastenv_live import DEFAULT_CKPT, FastEnvTab  # torch loads only on first Play
+        self.fe_tab = FastEnvTab(self.tab_fe, gnn_ckpt or DEFAULT_CKPT)
         if source:
             threading.Thread(target=self._worker, daemon=True).start()
         self.after(100, self._tick)
@@ -714,6 +719,7 @@ def main():
     ap.add_argument("--live", action="store_true", help="connect to a running AirSim instead of replay")
     ap.add_argument("--drones", type=int, default=5, help="replay only")
     ap.add_argument("--confirm-radius", type=float, default=10.0, help="distance rule radius in metres")
+    ap.add_argument("--gnn-checkpoint", default=None, help="GNN checkpoint for the FastEnv live tab")
     ap.add_argument("--no-source", action="store_true", help="static tabs only")
     a = ap.parse_args()
     src, err = None, ""
@@ -725,7 +731,7 @@ def main():
                 err = f"AirSim not reachable ({type(e).__name__}); showing replay"
         if src is None:
             src = ReplaySource(a.drones, a.confirm_radius)
-    Dashboard(src, err).mainloop()
+    Dashboard(src, err, a.gnn_checkpoint).mainloop()
 
 
 if __name__ == "__main__":
