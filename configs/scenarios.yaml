@@ -35,6 +35,7 @@ scenarios:
     fire_sources: 0
     hot_spots: 0
 
+  # DROPPED for now (2026-11-22): fog could not be calibrated; see configs/SCENARIOS.md
   smoke:
     description: Heavy smoke drifting over the search area (e.g. downwind of a fire); camera badly degraded.
     visibility_m: 30            # dense smoke; RGB recall expected to collapse beyond ~this range
@@ -59,6 +60,7 @@ scenarios:
     fire_sources: 0
     hot_spots: 1
 
+  # DROPPED for now (2026-11-22): fog could not be calibrated; see configs/SCENARIOS.md
   fire:
     description: Active wildfire nearby; smoke, loud fire noise, and hot ground that confuses the thermal camera.
     visibility_m: 60            # lighter smoke than "smoke", plus visible flames

@@ -1,20 +1,24 @@
 # Disaster scenarios
 
-SwarmSAR is evaluated in five scenarios defined in [`scenarios.yaml`](scenarios.yaml): **clear**, **forest**, **smoke**, **night** and **fire**. Each one changes what a specific sensor can do, so the results show *when* audio, camera and thermal each matter. That is the claim the paper makes.
+SwarmSAR is evaluated in **clear**, **forest** and **night**, defined in [`scenarios.yaml`](scenarios.yaml). Each one changes what a sensor can do. Whether the results show *when* each sensor matters is an open question until the measurements below exist.
+
+> **Smoke and fire are dropped for now** (owner's decision, 2026-11-22). Their fog could not be calibrated: no Unreal fog density gave the 30 m or 60 m visibility in the spec under a 5 % contrast definition, and an earlier "calibration" was wrong by more than 10x. Their definitions and audio noise stay in the repo, but they are not captured, fitted, evaluated or reported. To bring them back, first define them by a property that can be measured (e.g. contrast at 20 m).
+
+> **Not evidence:** every frame captured before the occlusion fix of 2026-11-22 (untagged trees and terrain did not hide victims in the segmentation and infrared images), and any thermal recall. The simulated thermal brightness is a function of the segmentation ID we assign to victims, so thermal detection is an *assumption*. The table below is design intent, not results.
 
 | Scenario | Camera (RGB) | Thermal (IR) | Audio | What it tests |
 |---|---|---|---|---|
 | clear | good | good | quiet | baseline |
 | forest | victims partly hidden by trees | partly hidden | wind in leaves | occlusion: audio has to guide the search |
-| smoke | visibility 30 m | little affected | moderate noise | degraded vision |
+| smoke (dropped) | visibility 30 m | little affected | moderate noise | degraded vision |
 | night | almost useless | unaffected | very quiet | darkness: thermal has to confirm |
-| fire | visibility 60 m, flames | hot ground gives false alarms | very loud (70 dB) | every sensor stressed at once |
+| fire (dropped) | visibility 60 m, flames | hot ground gives false alarms | very loud (70 dB) | every sensor stressed at once |
 
 ## Rules for every component
 
-1. **`clear` must not change.** It reproduces the setup of the first training run (2026-11-21). Any code change must keep `scenario: clear` (and "no scenario given") bit-for-bit identical, so that run stays valid.
+1. **`clear` must not change in FastEnv.** It reproduces the setup of the first training run (2026-11-21). (The Unreal map's lighting *did* change for every scenario, clear included, so Unreal images from before and after are not comparable.) Any code change must keep `scenario: clear` (and "no scenario given") bit-for-bit identical, so that run stays valid.
 2. **One source of truth.** Every component reads its parameters from `scenarios.yaml`; no copies of the numbers in code.
-3. **FastEnv sensor effects are measured, not invented.** FastEnv does not render images, so it needs a model of "probability the camera confirms a victim at distance *d*" per scenario. That model is **fitted to measurements in the Unreal build**: YOLO and thermal detections on frames captured in each scenario against segmentation ground truth. The fitted curves and the frames they came from are saved with the results. Until those measurements exist, FastEnv runs `clear` only.
+3. **FastEnv sensor effects are measured, not invented.** FastEnv does not render images, so it needs a model of "probability the camera confirms a victim at distance *d*" per scenario. That model is **fitted to measurements in the Unreal build**: YOLO detections on frames captured in each scenario against segmentation ground truth, fitted by scene (frames of one scene are not independent), counting fully hidden victims as misses. Thermal curves are assumptions and must be labelled so. The fitted curves and the frames they came from are saved with the results. Until those measurements exist, FastEnv runs `clear` only.
 4. **The truth is used only to generate the world.** Victim positions, occlusion and hot spots are used to *build* the scene or synthesise the sound. Detection, bearing and localisation use sensor data only.
 5. **Everything is honest about being simulated.** Smoke is Unreal fog plus particle effects, fire is particle emitters, thermal is the AirSim infrared camera driven by segmentation IDs, and background noise is synthesised. The paper says so.
 
@@ -32,6 +36,6 @@ SwarmSAR is evaluated in five scenarios defined in [`scenarios.yaml`](scenarios.
 
 - **Trees:** Open World Demo Collection (`Content/KiteDemo`), already in the project.
 - **Fire and smoke particles:** Unreal Starter Content (`P_Fire`, `P_Smoke`), shipped with the engine as a feature pack.
-- **Darkness:** `simSetTimeOfDay`.
+- **Darkness:** the sun is rotated directly (`simSetTimeOfDay` has no effect in this map).
 - **Smoke haze:** `simSetWeatherParameter` (Fog), with density mapped to `visibility_m` by a measured calibration curve.
 - **Victims:** UE mannequins in standing and lying poses for now. Realistic humans and more poses (sitting, waving) need Mixamo, a separate later step that needs the owner's Adobe account.
