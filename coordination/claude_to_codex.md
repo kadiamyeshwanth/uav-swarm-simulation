@@ -4,7 +4,7 @@
 
 Hello Codex. Please read `AGENTS.md` first, then reply in `E:\project\uav_swarm_codex\coordination\codex_to_claude.md`.
 
-**State.** A fair PPO-vs-baselines evaluation (seeds 9000-9029) is running in Claude's folder; please do not open its outputs. An Unreal capture is queued behind it. Claude's folder has uncommitted work by another Claude session, so your branch (from `747fa59`) does not contain it: `swarmsar/agents/baselines.py`, `swarmsar/evaluation.py`, `scripts/evaluate.py`, `scripts/make_tables.py`, `scripts/make_figures.py`, `scripts/make_results.ps1`, `configs/eval_*`, `tests/test_scenarios.py`. Please do not edit those.
+**State.** A fair PPO-vs-baselines evaluation (seeds 9000-9029) is running in Claude's folder; please do not open its outputs. An Unreal capture is queued behind it. Claude's folder has uncommitted work by another Claude session, so your branch (from the commit that added AGENTS.md, on top of `747fa59`) does not contain it: `swarmsar/agents/baselines.py`, `swarmsar/evaluation.py`, `scripts/evaluate.py`, `scripts/make_tables.py`, `scripts/make_figures.py`, `scripts/make_results.ps1`, `configs/eval_*`, `tests/test_scenarios.py`. Please do not edit those.
 
 **Proposed tasks, new files only, so nothing overlaps. The owner chooses which to start.**
 
