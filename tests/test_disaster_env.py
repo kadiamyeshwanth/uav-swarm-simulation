@@ -30,8 +30,8 @@ def run(env, steps):
 def test_positions_are_reported_in_world_frame(make_env, fake_client):
     env = make_env()
     env.reset()
-    for i, d in enumerate(env.drone_ids):
-        wx, wy = DisasterEnv.START_POSITIONS[i]
+    for d in env.drone_ids:
+        wx, wy = DisasterEnv.START_POSITIONS[env.start_slots[d]]
         x, y, z = env.positions[d]
         assert (x, y) == pytest.approx((wx, wy))
         assert z == pytest.approx(DisasterEnv.CRUISE_ALT)
@@ -136,7 +136,7 @@ def test_patrol_keeps_its_sector_heading_at_start(make_env):
     run(env, 20)
     for d in env.drone_ids:
         assert env._patrol_hdg[d] == pytest.approx(start[d]), "heading must not rotate before a sweep reverses"
-        sector = DisasterEnv.PATROL_SECTORS_DEG[env.drone_ids.index(d)]
+        sector = DisasterEnv.PATROL_SECTORS_DEG[env.start_slots[d]]
         diff = (math.degrees(start[d]) - sector + 180) % 360 - 180
         assert abs(diff) <= 15.0
 
@@ -149,3 +149,57 @@ def test_reroute_skips_busy_and_delegated_drones(make_env):
     env._reroute_nearby_drones(0.0, 0.0, exclude="Drone1")
     assert set(env.reroute_targets) <= {"Drone4", "Drone5"}
     assert len(env.reroute_targets) == 2
+
+
+@pytest.mark.parametrize("spawn", [
+    [(0, 0), (0, 3), (0, 6), (3, 0), (3, 3)],       # settings_5drones.json (grid)
+    [(0, 0), (0, 3), (0, 6), (0, 9), (0, 12)],      # the older straight line
+])
+def test_start_slots_do_not_make_drones_cross(make_env, spawn):
+    """Straight fan-out paths, flown at the same pace, must not pass closer than the spawn spacing."""
+    env = make_env()
+    env.spawn = {d: (x, y, 0.0) for d, (x, y) in zip(env.drone_ids, spawn, strict=True)}
+    slots = env._assign_start_slots()
+    assert sorted(slots.values()) == list(range(5))
+    path = {d: (np.array(env.spawn[d][:2]), np.array(DisasterEnv.START_POSITIONS[slots[d]])) for d in env.drone_ids}
+    for i, a in enumerate(env.drone_ids):
+        for b in env.drone_ids[:i]:
+            gap = min(float(np.linalg.norm((path[a][0] * (1 - t) + path[a][1] * t)
+                                           - (path[b][0] * (1 - t) + path[b][1] * t)))
+                      for t in np.linspace(0, 1, 101))
+            assert gap > 2.5, (a, b, gap)
+
+
+def test_victims_for_a_seed_do_not_depend_on_the_slots(make_env):
+    a, b = make_env(seed=21), make_env(seed=21)
+    a.reset()
+    b.spawn = {d: (0.0, 3.0 * k, 0.0) for k, d in enumerate(b.drone_ids)}
+    b.reset()
+    assert a.victims == b.victims
+
+
+def test_drones_never_close_on_a_near_drone(make_env):
+    env = make_env()
+    env.reset()
+    env._positions = {d: [100.0 * k, 0.0, -25.0] for k, d in enumerate(env.drone_ids)}
+    env._positions["Drone2"] = [104.0, 0.0, -25.0]      # 4 m from Drone1's place
+    env._positions["Drone1"] = [100.0, 0.0, -25.0]
+    vx, vy = env._no_closing("Drone1", env._positions["Drone1"], 10.0, 2.0)
+    assert vx == pytest.approx(0.0) and vy == pytest.approx(2.0)          # only the closing part is removed
+    assert env._no_closing("Drone1", env._positions["Drone1"], -10.0, 0.0) == (-10.0, 0.0)  # moving away is fine
+    env._positions["Drone2"] = [150.0, 0.0, -25.0]
+    assert env._no_closing("Drone1", env._positions["Drone1"], 10.0, 0.0) == (10.0, 0.0)
+
+
+def test_audio_lock_keeps_its_distance_from_other_drones(make_env, fake_client):
+    """Two drones hearing one victim must not be sent to the same point at full speed."""
+    env = make_env()
+    env.reset()
+    env._positions["Drone1"] = [40.0, 0.0, -25.0]
+    env._positions["Drone2"] = [44.0, 0.0, -25.0]
+    env.search_states["Drone1"] = SearchState.AUDIO_LOCK
+    env.doa_angles["Drone1"] = 0.0                       # straight at Drone2
+    sent = {}
+    env._send_velocity = lambda d, vx, vy, z, yaw: sent.update({d: (vx, vy)})
+    env._execute_audio_lock_nav("Drone1", env._positions["Drone1"])
+    assert sent["Drone1"][0] <= 1e-6

@@ -38,6 +38,7 @@ Action (3,) per drone: [vx, vy, yaw_rate] ∈ [-1, 1]
 
 from __future__ import annotations
 
+import itertools
 import json
 import math
 import os
@@ -96,6 +97,7 @@ class DisasterEnv:
     # the next command replaces it anyway.
     COMMAND_HOLD_S   = 0.5
     SEPARATION_DIST  = 14.0    # m, minimum inter-drone distance
+    HARD_SEPARATION  = 6.0     # m, inside this a drone never moves toward another
     MIN_GROUND_CLEAR = 12.0    # m, pull up if ground is closer than this
     BATTERY_DELEGATE = 20.0    # %, trigger energy delegation
     BATTERY_HEALTHY  = 40.0    # %, minimum battery to take over a task
@@ -248,8 +250,9 @@ class DisasterEnv:
         self.current_step = 0
         self._reset_state()
 
-        for i, d in enumerate(self.drone_ids):
-            base = self.PATROL_SECTORS_DEG[i % 5]
+        slots = self.start_slots = self._assign_start_slots()
+        for d in self.drone_ids:      # same draw order as before, so a seed keeps its victims
+            base = self.PATROL_SECTORS_DEG[slots[d] % 5]
             self._patrol_hdg[d] = math.radians(base + self.rng.uniform(-15.0, 15.0))
 
         self.rescued_indices = []
@@ -285,8 +288,8 @@ class DisasterEnv:
 
         # Spread to the start positions (given in world frame → convert per drone)
         futures = []
-        for i, drone in enumerate(self.drone_ids):
-            wx, wy = self.START_POSITIONS[i % len(self.START_POSITIONS)]
+        for drone in self.drone_ids:
+            wx, wy = self.START_POSITIONS[slots[drone] % len(self.START_POSITIONS)]
             lx, ly, lz = frames.world_to_local((wx, wy, self.CRUISE_ALT), self.spawn[drone])
             futures.append(self.client.moveToPositionAsync(lx, ly, lz, velocity=3.0, vehicle_name=drone))
         for f in futures:
@@ -302,6 +305,28 @@ class DisasterEnv:
         self._draw_victims()
         print(f"[DisasterEnv] Swarm airborne. {len(self.victims)} victims placed.")
         return self._get_obs()
+
+    def _assign_start_slots(self) -> Dict[str, int]:
+        """Give each drone the start slot that makes the fan-out paths shortest (least squares over
+        the spawn positions), so drones do not fly through each other. Assigning slots by drone
+        number made paths cross with a grid spawn (measured 2026-11-23: 11-16 drone-drone contacts
+        per start). With more than 5 drones the slots repeat, as before."""
+        n = len(self.drone_ids)
+        slots = list(range(n))
+        pos = [self.spawn[d][:2] for d in self.drone_ids]
+        tgt = [self.START_POSITIONS[k % len(self.START_POSITIONS)] for k in range(n)]
+        cost = np.array([[(px - tx) ** 2 + (py - ty) ** 2 for tx, ty in tgt] for px, py in pos])
+        if n <= 7:
+            slots = list(min(itertools.permutations(range(n)),
+                             key=lambda q: sum(cost[i, q[i]] for i in range(n))))
+        else:                      # greedy for big swarms: nearest pairs first
+            free_d, free_s, slots = set(range(n)), set(range(n)), [0] * n
+            while free_d:
+                i, k = min(((i, k) for i in free_d for k in free_s), key=lambda q: cost[q])
+                slots[i] = k
+                free_d.remove(i)
+                free_s.remove(k)
+        return dict(zip(self.drone_ids, slots, strict=True))
 
     def _draw_victims(self) -> None:
         """Draw victim markers (debug visualisation only; simPlotPoints uses world NED)."""
@@ -502,6 +527,7 @@ class DisasterEnv:
 
         sx, sy = self._separation_velocity(drone, pos)
         vx_cmd, vy_cmd = self._clamp_speed(vx_cmd + sx, vy_cmd + sy)
+        vx_cmd, vy_cmd = self._no_closing(drone, pos, vx_cmd, vy_cmd)
 
         self._send_velocity(drone, vx_cmd, vy_cmd, z_cmd,
                             airsim.YawMode(is_rate=True, yaw_or_rate=yaw_cmd))
@@ -659,6 +685,12 @@ class DisasterEnv:
             vx_cmd = self.APPROACH_SPEED * math.cos(heading)
             vy_cmd = self.APPROACH_SPEED * math.sin(heading)
 
+        # Same separation as patrol and reroute: without it several drones that hear one victim
+        # fly at full approach speed to the same point (measured: drone-drone collision there).
+        sx, sy = self._separation_velocity(drone, pos)
+        vx_cmd, vy_cmd = self._clamp_speed(vx_cmd + sx, vy_cmd + sy)
+        vx_cmd, vy_cmd = self._no_closing(drone, pos, vx_cmd, vy_cmd)
+
         self._send_velocity(drone, vx_cmd, vy_cmd, z_cmd,
                             airsim.YawMode(is_rate=False, yaw_or_rate=math.degrees(heading)))
 
@@ -676,6 +708,21 @@ class DisasterEnv:
                 sep_vy += (pos[1] - op[1]) / dist * strength
         return sep_vx, sep_vy
 
+    def _no_closing(self, drone: str, pos: List[float], vx: float, vy: float) -> Tuple[float, float]:
+        """Remove the part of a command that moves toward a drone closer than HARD_SEPARATION."""
+        for other in self.drone_ids:
+            if other == drone:
+                continue
+            op = self._positions[other]
+            dx, dy = op[0] - pos[0], op[1] - pos[1]
+            dist = math.hypot(dx, dy)
+            if 0.5 < dist < self.HARD_SEPARATION:
+                closing = (vx * dx + vy * dy) / dist
+                if closing > 0.0:
+                    vx -= closing * dx / dist
+                    vy -= closing * dy / dist
+        return vx, vy
+
     def _execute_reroute(self, drone: str) -> None:
         """Fly a rerouted drone to its target; release it on arrival."""
         tx, ty = self.reroute_targets[drone]
@@ -691,6 +738,7 @@ class DisasterEnv:
         vx_cmd, vy_cmd = self._apply_lidar_evasion(drone, vx_cmd, vy_cmd, self.APPROACH_SPEED)
         sx, sy = self._separation_velocity(drone, [px, py, pz])
         vx_cmd, vy_cmd = self._clamp_speed(vx_cmd + sx, vy_cmd + sy)
+        vx_cmd, vy_cmd = self._no_closing(drone, [px, py, pz], vx_cmd, vy_cmd)
         self._send_velocity(drone, vx_cmd, vy_cmd, z_cmd,
                             airsim.YawMode(is_rate=False, yaw_or_rate=math.degrees(heading)))
 
