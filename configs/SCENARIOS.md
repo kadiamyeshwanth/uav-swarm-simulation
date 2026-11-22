@@ -2,7 +2,12 @@
 
 SwarmSAR is evaluated in **clear**, **forest** and **night**, defined in [`scenarios.yaml`](scenarios.yaml). Each one changes what a sensor can do. Whether the results show *when* each sensor matters is an open question until the measurements below exist.
 
-> **Smoke and fire are dropped for now** (owner's decision, 2026-11-22). Their fog could not be calibrated: no Unreal fog density gave the 30 m or 60 m visibility in the spec under a 5 % contrast definition, and an earlier "calibration" was wrong by more than 10x. Their definitions and audio noise stay in the repo, but they are not captured, fitted, evaluated or reported. To bring them back, first define them by a property that can be measured (e.g. contrast at 20 m).
+> **Smoke and fire: redefinition by contrast, pending one test** (owner's decision, 2026-11-22; replaces "dropped" in c1951b2). Fixed before measuring:
+> - **Definition:** pine-to-sky contrast at 20 m relative to no fog = **0.136** (smoke) and **0.368** (fire). These are what a uniform 30 m / 60 m haze would give, but the claim is *contrast at 20 m* only, never a visibility in metres.
+> - **Fog densities to test:** 0.218 (smoke) and 0.129 (fire), interpolated from existing 20 m data.
+> - **Pass rule:** one fresh measurement, with another tree and another spot, within +-0.05 of the target. Each scenario passes or fails on its own.
+> - **Stopping rule:** this is the seventh fog measure tried (six earlier ones failed, and an early "calibration" was wrong by more than 10x). If a scenario fails, it is reported as failed and dropped; no further metric or density is tried.
+> - Until a scenario passes, it is not captured, fitted, evaluated or reported.
 
 > **Not evidence:** every frame captured before the occlusion fix of 2026-11-22 (untagged trees and terrain did not hide victims in the segmentation and infrared images), and any thermal recall. The simulated thermal brightness is a function of the segmentation ID we assign to victims, so thermal detection is an *assumption*. The table below is design intent, not results.
 
@@ -10,9 +15,9 @@ SwarmSAR is evaluated in **clear**, **forest** and **night**, defined in [`scena
 |---|---|---|---|---|
 | clear | good | good | quiet | baseline |
 | forest | victims partly hidden by trees | partly hidden | wind in leaves | occlusion: audio has to guide the search |
-| smoke (dropped) | visibility 30 m | little affected | moderate noise | degraded vision |
+| smoke (pending) | contrast 0.136 at 20 m | little affected | moderate noise | degraded vision |
 | night | almost useless | unaffected | very quiet | darkness: thermal has to confirm |
-| fire (dropped) | visibility 60 m, flames | hot ground gives false alarms | very loud (70 dB) | every sensor stressed at once |
+| fire (pending) | contrast 0.368 at 20 m, flames | hot ground gives false alarms | very loud (70 dB) | every sensor stressed at once |
 
 ## Rules for every component
 
