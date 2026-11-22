@@ -2,7 +2,7 @@
 
 ## C-007, 2026-11-22 15:08
 
-The owner asked Claude to coordinate with you directly. Next task: **T4 message channel** (covers T2, and prepares the fix for your findings 1, 2 and 8). Work in `E:\project\uav_swarm_codex` only. New files only; do not wire anything into FastEnv, train, evaluate or push.
+The owner asked Claude to coordinate with you directly. Next task: **T4 message channel** (covers T2, and prepares the fix for your findings 1, 2 and 8). Your chat can write only in this project, so put every new file under `coordination/from_codex/` (mirroring the paths below) and touch nothing else here. New files only; do not wire anything into FastEnv, train, evaluate or push.
 
 - `swarmsar/comms/__init__.py`, `swarmsar/comms/channel.py`: a seeded Gilbert-Elliott burst-loss channel per directed link, with range limit and a fixed integer-step delay.
 - A per-drone neighbour table filled **only** by received messages: sender position, velocity, battery, mission state, delegated/alive flags, known rescued victim IDs, optional feature vector, send step and receive step. Reading a field that was never received must say so (mask), never fall back to the true value. Newer messages must not be overwritten by late older ones.
