@@ -40,6 +40,7 @@ from __future__ import annotations
 
 import json
 import math
+import os
 import time
 from datetime import datetime, timezone
 from enum import IntEnum
@@ -266,6 +267,10 @@ class DisasterEnv:
 
         self.client.reset()
         time.sleep(0.5)
+        # Demo only (off by default): fixed sun hour so the ground is lit; see unreal/SETUP.md.
+        demo_sun = os.environ.get("SWARMSAR_DEMO_SUN")
+        if demo_sun:
+            self.scene.set_time_of_day(float(demo_sun))
         if self.scenario is None:
             self.victim_actors = self.scene.place_victims(self.victims, self.rng)
         else:
