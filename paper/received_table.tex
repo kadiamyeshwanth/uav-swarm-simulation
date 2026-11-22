@@ -1,0 +1,25 @@
+\begin{table*}[t]\centering\small
+\caption{Leak-free (received) mode, held-out seeds 11000--11029, evaluated once. Mean time to all victims rescued (s) with unfinished episodes counted as 300~s; difference to the tuned lawnmower with a 95\% bootstrap interval; Holm-adjusted Wilcoxon $p$ over 18 tests; fraction of unfinished episodes (policy / lawnmower). Each learned row averages three training runs per episode.}\label{tab:received}
+\begin{tabular}{llrrrrrr}\toprule
+Setup & $N$ & Method & Mean & Lawnm. & Diff [95\% CI] & $p_{\mathrm{Holm}}$ & Unfinished\\midrule
+Main & 3 & GNN-PPO & 212.0 & 38.7 & 173.3 [165.2, 179.4] & $<$0.001 & 66\% / 0\%\\
+Main & 3 & MHA-PPO & 214.9 & 38.7 & 176.2 [172.5, 179.7] & $<$0.001 & 67\% / 0\%\\
+Main & 5 & GNN-PPO & 203.2 & 28.4 & 174.8 [163.3, 183.3] & $<$0.001 & 64\% / 0\%\\
+Main & 5 & MHA-PPO & 200.7 & 28.4 & 172.3 [155.9, 182.6] & $<$0.001 & 63\% / 0\%\\
+Main & 10 & GNN-PPO & 203.0 & 21.8 & 181.2 [174.8, 185.6] & $<$0.001 & 66\% / 0\%\\
+Main & 10 & MHA-PPO & 206.2 & 21.8 & 184.3 [182.1, 186.5] & $<$0.001 & 67\% / 0\%\\
+\addlinespace
+Parity & 3 & GNN-PPO & 137.3 & 24.8 & 112.5 [88.0, 135.9] & $<$0.001 & 42\% / 0\%\\
+Parity & 3 & MHA-PPO & 127.5 & 24.8 & 102.7 [73.9, 130.3] & $<$0.001 & 37\% / 0\%\\
+Parity & 5 & GNN-PPO & 117.0 & 18.5 & 98.5 [70.9, 126.1] & $<$0.001 & 36\% / 0\%\\
+Parity & 5 & MHA-PPO & 114.4 & 18.5 & 95.9 [66.8, 125.3] & $<$0.001 & 33\% / 0\%\\
+Parity & 10 & GNN-PPO & 95.4 & 13.6 & 81.7 [55.7, 109.6] & $<$0.001 & 29\% / 0\%\\
+Parity & 10 & MHA-PPO & 89.0 & 13.6 & 75.4 [47.6, 104.1] & $<$0.001 & 26\% / 0\%\\
+\addlinespace
+Area & 3 & GNN-PPO & 218.3 & 43.5 & 174.8 [169.4, 179.9] & $<$0.001 & 67\% / 0\%\\
+Area & 3 & MHA-PPO & 215.8 & 43.5 & 172.4 [166.7, 177.4] & $<$0.001 & 67\% / 0\%\\
+Area & 5 & GNN-PPO & 204.8 & 28.4 & 176.4 [166.2, 184.2] & $<$0.001 & 64\% / 0\%\\
+Area & 5 & MHA-PPO & 207.2 & 28.4 & 178.8 [167.2, 186.3] & $<$0.001 & 64\% / 0\%\\
+Area & 10 & GNN-PPO & 206.3 & 24.4 & 181.9 [178.6, 184.7] & $<$0.001 & 67\% / 0\%\\
+Area & 10 & MHA-PPO & 207.5 & 24.4 & 183.1 [179.2, 186.2] & $<$0.001 & 67\% / 0\%\\
+\bottomrule\end{tabular}\end{table*}

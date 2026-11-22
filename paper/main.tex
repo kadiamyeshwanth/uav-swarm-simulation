@@ -15,7 +15,7 @@
 
 \title{Swarm of Drones for Disaster Search and Rescue:\\
 Audio-Cued Patrol with Learned and Scripted\\
-Coordination, Evaluated Without Information Leaks}
+Coordination, Evaluated with Controlled Information Flow}
 
 \author{\IEEEauthorblockN{Yeshwanth Kadiam}
 \IEEEauthorblockA{Indian Institute of Information Technology, Sri City\\
@@ -32,16 +32,16 @@ sakthiswarrup.j@iiits.in}}
 
 \begin{abstract}
 We study a swarm of drones that searches a disaster area for survivors: each drone hears a voice, estimates
-its direction, calls the nearest free drones and confirms the person (in simulation, by a distance rule) before a rescue package is released.
+its direction, calls the nearest free drones and confirms the person (in simulation, by a distance rule) before a rescue record is logged.
 We ask how the patrol should be controlled, and how to compare a learned controller with scripted sweeps fairly.
 In a multi-drone search-and-rescue simulator we (i) found that our first implementation let
 the learned policy and some scripted decisions read information the simulated radio never delivered;
-(ii) built a leak-free evaluation in which every drone acts on what it actually received, the
+(ii) built an evaluation with controlled information flow in which every drone acts on what it actually received, the
 scripted baselines are tuned on separate seeds, methods are paired on episode seeds, p-values are
 Holm-adjusted and the evaluation seeds are closed until the run; and (iii) found large
 seed-to-seed variance in what learned policies do. With the leaks present, graph-attention and
 multi-head-attention PPO were slower than a tuned lawnmower sweep with three drones, equal at the
-five-drone training size and faster with ten. Without the leaks, averaged over three training runs
+five-drone training size and faster with ten. With every drone acting only on messages it received, averaged over three training runs
 per encoder, both policies were significantly slower than the tuned lawnmower in all 18 tests and
 left 26--67\% of episodes unfinished. Only one of three runs per encoder had learned the task after
 one million steps, a limit set by our deadline. The two runs that learned, which we picked after
@@ -72,15 +72,15 @@ This paper makes five contributions.
 \begin{enumerate}
 \item An audit that found several information paths in our first implementation that bypassed the
 simulated communication channel, with a measured example.
-\item A leak-free evaluation: a received-message mode in which every drone acts on what it actually
+\item An evaluation with controlled information flow: a received-message mode in which every drone acts on what it actually
 received, lawnmower and greedy baselines grid-searched per setup and swarm size on their own seeds
 (333 settings, all logged) under one shared speed cap, results paired by episode seed, Holm correction
 over 18 tests, and evaluation seeds closed until the run.
-\item Evidence that learned policies vary strongly between training runs: in the leak-free
+\item Evidence that learned policies vary strongly between training runs: in the received-message
 evaluation, one of three runs per encoder learned the task and the other two did not, so a seed average describes none of them.
 \item Results for graph-attention PPO (GNN) and multi-head-attention PPO (MHA) at 3, 5 and 10 drones
 in three setups, with both the original implementation (slower than the tuned sweep at three drones,
-equal at the training size, faster at ten) and the leak-free mode (significantly slower on the
+equal at the training size, faster at ten) and the received-message mode (significantly slower on the
 seed average in all 18 tests).
 \item An open Unreal/AirSim demonstration with a mission-control dashboard that separates measured
 telemetry from modelled and replayed quantities.
@@ -253,7 +253,7 @@ time with at most 5\% unfinished at five drones). It was not an evaluation. GNN-
 met the rule (27.4~s against 28.9~s), the MHA candidate did not (33.3~s). All four pilot runs (training
 seed 0) had reached high success, so the pilot gave no warning of what followed.
 
-\subsection{Leak-free evaluation}
+\subsection{Received-message evaluation}
 The final comparison used the 30 seeds 11000--11029, which had not been used for anything and were
 evaluated once, with the protocol written down before training. Three training runs per encoder (seeds
 1--3) were averaged within each episode. Table~\ref{tab:received} gives all 18 tests.
@@ -321,9 +321,9 @@ so it does not isolate the hearing radius. Three training seeds are averaged int
 which makes the 30 episodes the unit of analysis but does not make the policies independent samples;
 a non-significant result leaves a difference unresolved. The time score blends failure with
 slowness. The original-implementation results contain the information paths above and cannot be
-read as encoder comparisons. In the leak-free evaluation we trained for one million steps only
+read as encoder comparisons. In the received-message evaluation we trained for one million steps only
 and tested no longer runs, so the negative result may reflect run length or the reward as much as the
-method; three runs per encoder are too few to estimate how often a run learns; the two runs that learned
+method. The received-message protocol also changed the reward, the discount, the training budget and the test seeds, not only the information the drones see, so the negative result belongs to the whole protocol and we do not attribute it to the information change alone. We also retain simulator assumptions: duplicate rescue reports are merged perfectly by victim identity and the radio drops packets independently. Three runs per encoder are too few to estimate how often a run learns; the two runs that learned
 were chosen after the results were known and are exploratory. The seeds 11000--11029 have now been seen, so
 any further training would need a new pre-declared seed block. Everything is FastEnv with proxy sensors. The Unreal demo uses geometric confirmation and a simulated detector
 on mannequins, and we exclude earlier Unreal frames because untagged occluders could leave victims
@@ -331,7 +331,7 @@ visible to segmentation. We report no detection accuracy or visibility range.
 
 \section{Conclusion}
 Our contributions are methodological. We found information paths in our first implementation that bypassed the
-simulated radio, built a leak-free evaluation with tuned baselines, paired tests, Holm correction and closed
+simulated radio, built an evaluation with controlled information flow with tuned baselines, paired tests, Holm correction and closed
 seeds, and showed that learned policies differ strongly from one training run to the next. With the leaks, the
 learned policies were slower than the tuned lawnmower at three drones, equal within noise at the five-drone
 training size and faster at ten. Without them, evaluated once on fresh seeds, both policies were significantly
@@ -344,8 +344,8 @@ rewards on a new seed block, run the trained policies in Unreal, and measure the
 model them.
 
 \section*{Acknowledgment}
-The mountain terrain uses the Landscapes Pack and the Open World Demo Collection assets (see the
-repository credits). Simulation and analysis code, logs and configuration files are in the project
+The mountain terrain uses the Landscapes Pack by DigitalTris Studio and the Open World Demo Collection
+assets, rendered with Unreal Engine (Epic Games) and AirSim (see the repository credits). Simulation and analysis code, logs and configuration files are in the project
 repository.
 
 \begin{thebibliography}{99}
