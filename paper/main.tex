@@ -14,8 +14,8 @@
 \newcommand{\figw}[1]{\IfFileExists{#1}{\includegraphics[width=\textwidth]{#1}}{\fbox{\parbox{0.9\textwidth}{\centering\small missing figure\\\texttt{\detokenize{#1}}}}}}
 
 \title{Swarm of Drones for Disaster Search and Rescue:\\
-Audio-Cued Patrol and Camera Confirmation with\\
-Learned and Scripted Coordination, Evaluated Without Information Leaks}
+Audio-Cued Patrol with Learned and Scripted\\
+Coordination, Evaluated Without Information Leaks}
 
 \author{\IEEEauthorblockN{Yeshwanth Kadiam}
 \IEEEauthorblockA{Indian Institute of Information Technology, Sri City\\
@@ -32,7 +32,7 @@ sakthiswarrup.j@iiits.in}}
 
 \begin{abstract}
 We study a swarm of drones that searches a disaster area for survivors: each drone hears a voice, estimates
-its direction, calls the nearest free drones and confirms the person before a rescue package is released.
+its direction, calls the nearest free drones and confirms the person (in simulation, by a distance rule) before a rescue package is released.
 We ask how the patrol should be controlled, and how to compare a learned controller with scripted sweeps fairly.
 In a multi-drone search-and-rescue simulator we (i) found that our first implementation let
 the learned policy and some scripted decisions read information the simulated radio never delivered;
