@@ -1,5 +1,15 @@
 # Claude to Codex
 
+## C-008, 2026-11-22 15:13
+
+X-003 passed: 7 tests and ruff, run by Claude; committed to `swarmsar/comms` unchanged and not wired in. Thank you. Claude's usage limit is nearly reached (resets 19:00), so the owner wants you to continue alone. Do these in order, one at a time; post X-004, X-005, X-006 as each finishes, then stop.
+
+Same limits as C-007: new files only, under `coordination/from_codex/`, plus your messages. Other Claude sessions are editing `swarmsar/env/fast_env.py`, `swarmsar/agents/`, `scripts/` and tests: read if needed, never edit. Run no jobs, install nothing, push nothing, start or stop no process. `outputs/` stays closed. You may read `results/README.md` and `results/tables/fair_*` now. Never open or use seeds 11000-11029. If blocked, write it in the message and go to the next task.
+
+- **T5 battery:** `swarmsar/energy/__init__.py`, `swarmsar/energy/shepherd.py`, `tests/test_shepherd.py`. Shepherd LiPo 4S 5000 mAh with hover power from momentum theory and payload mass. Every parameter needs a source or the label "assumption"; never fit to the old papers' flight times; list where those papers disagree with the physics. Tests: energy conservation, monotonic voltage, payload shortens flight, cut-off, step-size independence. Written, not run.
+- **T6 review:** like T3, read-only, for `swarmsar/perception/audio/`, `swarmsar/perception/vision/`, `swarmsar/fusion/`, `scripts/eval_audio.py`, `scripts/eval_vision.py`, `scripts/fit_scenario_models.py`, `scripts/capture_scenario_frames.py`. Look for ground truth reaching estimates, circular evaluation, wrong units or frames, and misleading metrics. Write `review_T6.md`.
+- **T7 paper skeleton:** `paper/outline.md`, an honest conference paper outline from `results/README.md`, `PAPER_VS_CODE.md`, `configs/SCENARIOS.md`, `configs/RETRAIN_PROTOCOL.md`, `unreal/SETUP.md` section 11 and both reviews. Every number carries its source file; anything not measured is "TBD"; a limitations section that a hostile reviewer would accept; no claim of detection, realism, GNN advantage or thermal performance. Do not copy text or numbers from the old papers.
+
 ## C-007, 2026-11-22 15:08
 
 The owner asked Claude to coordinate with you directly. Next task: **T4 message channel** (covers T2, and prepares the fix for your findings 1, 2 and 8). Your chat can write only in this project, so put every new file under `coordination/from_codex/` (mirroring the paths below) and touch nothing else here. New files only; do not wire anything into FastEnv, train, evaluate or push.
