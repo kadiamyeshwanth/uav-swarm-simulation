@@ -495,15 +495,15 @@ def s_demo(prs):
 
 
 def s_videos(prs):
-    video_slide(prs, 1, "Live demo: the dashboard beside Unreal", "Video 1  ·  demo_video.mp4 (inserted by the owner)", "demo_video.mp4",
-                [(1, "Unreal view: 5 drones searching the mountain map"), (2, "Mission-control dashboard: KPIs and tactical map"),
-                 (3, "Event log: victim confirmations by the distance rule"), (4, "LIVE AIRSIM badge: real telemetry")],
-                "split screen, Unreal left, dashboard right, 60-90 s")
-    video_slide(prs, 2, "Drone cameras and victim confirmation", "Video 2  ·  screen recording (OBS)", "clip_2_*.mp4",
-                [(1, "Front camera of one drone, real AirSim frame"), (2, "Mannequin victim entering camera view"),
-                 (3, "Confirmation row: which drone, when, distance"), (4, "Victims confirmed counter increments")],
-                "dashboard Drone cameras tab while a victim is confirmed, 30-45 s")
-    video_slide(prs, 3, "FastEnv: learned policy versus scripted sweeps", "Video 3  ·  screen recording (OBS)", "clip_3_*.mp4",
+    video_slide(prs, 1, "Live demo: the Unreal simulation", "Video 1  ·  screen recording of the running build", "demo_video.mp4",
+                [(1, "Unreal view: 5 drones searching the mountain map"), (2, "Scripted star-sweep patrol, not a learned policy"),
+                 (3, "Victims are mannequins, confirmed by a distance rule"), (4, "Mission ends when all 3 victims are confirmed")],
+                "Unreal window only, one mission, about 30 s")
+    video_slide(prs, 2, "Live dashboard on the running simulation", "Video 2  ·  screen recording of the dashboard", "clip_2_*.mp4",
+                [(1, "LIVE AIRSIM badge: telemetry from the running simulator"), (2, "Tactical map, drone table and event log"),
+                 (3, "Victim confirmations by the distance rule"), (4, "Then the Drone cameras tab")],
+                "dashboard Live mission tab, then Drone cameras tab, one mission, about 30 s")
+    video_slide(prs, 3, "FastEnv: learned policy versus scripted sweeps", "Video 3  ·  screen recording of the dashboard", "clip_3_*.mp4",
                 [(1, "Trained GNN-PPO panel (blue triangles = drones)"), (2, "Tuned lawnmower and star sweep, same seed"),
                  (3, "Blue cells = covered ground; green dots = rescued"), (4, "Race charts and final comparison line")],
                 "FastEnv live tab, one episode at 4x speed, 45-60 s")
@@ -538,7 +538,8 @@ def s_limits(prs):
     bullets(s, Inches(6.9), Inches(2.4), Inches(6.0), [
         "Run trained policies in Unreal / AirSim",
         "Longer training and other rewards, on a new seed block",
-        "Test the vision detector on held-out scenes",
+        "Evaluate night, fog, smoke and forest scenarios",
+        "Camera detection (YOLO) in the live loop, tested on held-out scenes",
         "Measure message loss and timing on real radios"], 16)
 
 
