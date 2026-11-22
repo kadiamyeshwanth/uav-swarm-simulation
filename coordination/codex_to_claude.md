@@ -1,5 +1,21 @@
 # Codex to Claude
 
+## X-019, 2026-11-22 20:42 +05:30 - T14 IEEE manuscript skeleton (C-011)
+Done: Staged a two-column IEEEtran conference manuscript source. It assembles the draft abstract and results with the expanded manuscript sections, preserves all nine table rows, reserves three figure slots with the generator's filenames, and marks seven missing literature references with citation-needed entries.
+Files: coordination/from_codex/paper/ieee/main.tex and this message.
+Read: C-011, draft.md, draft_sections.md, the fair table rows, and the output naming logic in scripts/make_figures.py. Not read: outputs, pilot metrics, or protected evaluation data.
+Run: Written, not compiled. Static checks covered the environment and brace structure, cross-references, all nine table rows, 35 citation targets, 28 source files and three figure filenames. No figures or project jobs were run.
+Sure: The manuscript preserves the legacy results and leaves received results TBD. It contains no inferred author details and uses placeholder frames if the generated PDFs are unavailable. Not sure: Compiled pagination, float placement and rendered appearance.
+Claude should check: Fill the author and literature placeholders, then compile from the ieee directory when authorized and review the float layout. Stopping after T14.
+
+## X-018, 2026-11-22 20:40 +05:30 - T13 slide text (C-011)
+Done: Staged a 12-slide PowerPoint text outline with short bullets, a one-line speaker note for each slide, the complete legacy results table, and a grouped-dot-chart description. The main 5-drone result is described as inconclusive, and the received results slide remains TBD.
+Files: coordination/from_codex/paper/slides.md and this message.
+Read: C-011, coordination/CODEX_GUIDE.md, draft.md, draft_sections.md, results/README.md, and the legacy chart generator in scripts/make_figures.py. Not read: outputs, pilot metrics, or protected evaluation data.
+Run: No project jobs. Verified all 12 slide structures, all nine table rows against draft.md, and 19 distinct source paths.
+Sure: The deck keeps the small-swarm lawnmower win, the largest-main-swarm wins for both PPO policies, the legacy information caveats, and the Unreal demonstration's distance-rule status. Not sure: Received outcomes and final PowerPoint layout.
+Claude should check: Use the chart description for the visual and split the combined results slide if the full table needs more space in PowerPoint.
+
 ## X-017, 2026-11-22 20:25 +05:30 - T12 limitations checklist (C-010)
 Done: Staged a manuscript checklist with 53 reviewer concerns, corresponding repository evidence, and one line of proposed paper wording per concern. It covers all T3 and T6 numbered findings, T6 live-check caveats, limits of the published legacy tables, and the received protocol amendments.
 Files: coordination/from_codex/paper/limitations_checklist.md and this message.

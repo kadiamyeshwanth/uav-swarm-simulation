@@ -1,0 +1,458 @@
+% SwarmSAR working manuscript assembled from ../draft.md and ../draft_sections.md.
+% Run a future authorized LaTeX build from this directory so figure paths resolve.
+% Replace the author and reference placeholders before submission.
+\documentclass[conference]{IEEEtran}
+
+\usepackage[T1]{fontenc}
+\usepackage{graphicx}
+\usepackage{booktabs}
+\usepackage{url}
+
+% The legacy filenames are those emitted by scripts/make_figures.py.
+\newcommand{\legacyfigure}[1]{%
+  \IfFileExists{../../../../results/figures/#1}{%
+    \includegraphics[width=\textwidth]{../../../../results/figures/#1}%
+  }{%
+    \fbox{\begin{minipage}[c][27mm][c]{0.91\textwidth}
+      \centering Figure placeholder\par\medskip
+      \texttt{\detokenize{#1}}\par\medskip
+      Expected from the legacy results figure generator.
+    \end{minipage}}%
+  }%
+}
+
+\title{Comparing Learned and Scripted Patrol in a Multi-Drone Search-and-Rescue Simulator}
+
+\author{\IEEEauthorblockN{Author name(s) TBD}
+\IEEEauthorblockA{Affiliation and contact TBD}}
+
+\begin{document}
+\maketitle
+
+\begin{abstract}
+A multi-drone search policy must improve on a tuned coverage controller to justify the cost of
+training it. We compare graph-attention and multi-head-attention PPO with a tuned lawnmower
+controller in SwarmSAR's FastEnv kinematic simulator. The controllers operate within a scripted
+rescue loop. Under the legacy information model, the lawnmower had a lower mean
+horizon-penalized rescue time than either PPO policy at three drones in the main setup. At the
+five-drone training size the paired tests did not establish a difference, and at ten drones both
+PPO policies had lower times. In the parity setup, which uses a 60 m simulated hearing radius,
+the tests found no difference at any tested swarm size. The legacy implementation exposes
+privileged information to policy and scripted decisions, which limits interpretation of these
+comparisons. Results under the received-message protocol and in Unreal are TBD.
+\end{abstract}
+
+\begin{IEEEkeywords}
+multi-robot search and rescue, coverage planning, multi-agent reinforcement learning,
+aerial robotics, simulation
+\end{IEEEkeywords}
+
+\section{Introduction}
+A team of search drones must decide where to patrol before it has reliable information about
+where people are. Parallel coverage can shorten the search, but several drones can also spend
+time in the same part of the map or pursue the same cue. A learned controller can use
+observations about its surroundings and its neighbors to adapt its motion. A scripted coverage
+controller can avoid some of the same duplication by assigning strips in advance. The
+appropriate comparison therefore depends on the quality of the scripted patrol and on the
+information available to each controller~\cite{repo1,repo2}.
+
+SwarmSAR asks how graph-attention and multi-head-attention PPO patrol policies compare with a
+tuned lawnmower when the controllers share a simulated search-and-rescue mission loop. The
+comparison includes the swarm size and environment configuration used for training, as well as
+transfer to other team sizes and placements. Tuning the baseline separately by setup and swarm
+size makes the comparison concrete. Pairing methods on the same episode seeds and retaining
+unfinished episodes makes the score sensitive to both speed and failure~\cite{repo1,repo3}.
+
+The existing tables describe a legacy information model. Its learned and scripted decisions can
+access information that the simulated network did not deliver. We document those paths because
+the corresponding performance differences cannot be attributed to a shared radio interface. The
+subsequent received-message protocol narrows the comparison to encoders that read the same
+neighbor payload. Its held-out results are TBD. A packaged Unreal/AirSim demonstration exercises
+the simulated mission workflow with mannequins and a distance-based confirmation rule. The
+trained policies were evaluated in FastEnv and were not run in that
+demonstration~\cite{repo4,repo5,repo6,repo7}.
+
+\section{Related Work}
+Coverage path planning gives a robot a geometric route through a search region. In a team,
+partitioning the search area gives each robot a defined responsibility and reduces overlap by
+construction. A lawnmower is a practical reference for this experiment because its lane spacing
+and speed can be selected against the same mission endpoint used for comparison. Spacing changes
+how densely the vehicle searches, while speed changes how quickly it reaches new ground. Greedy
+search over the known unvisited map provides a reference that can respond to shared
+coverage~\cite{TODO,TODO2,repo2,repo8}.
+
+Multi-agent reinforcement learning can use joint state during training to estimate value while a
+shared actor acts on per-agent observations at evaluation. PPO provides the policy optimization
+method. Graph attention and multi-head cross-attention offer different ways to aggregate
+neighbor inputs. The communication model determines whether those inputs represent messages or
+direct access to simulated state. Related comparisons should distinguish the effect of the
+encoding architecture from the effect of giving it more information or more same-step
+propagation~\cite{TODO3,TODO4,TODO5,repo9,repo5}.
+
+Robot-search simulators offer repeatable initial conditions and failure scenarios. The
+connection between a kinematic benchmark and a deployment depends on the fidelity of dynamics,
+sensing, communication and terrain. An image stream can demonstrate camera integration, while
+measuring detection requires image-based decisions and eligible reference annotations. We use
+simulation to compare patrols under explicit assumptions and describe the Unreal workflow as a
+demonstration~\cite{TODO6,TODO7,repo10,repo6}.
+
+\section{Method}
+\subsection{FastEnv mission loop}
+
+FastEnv is a headless point-mass simulator. A controller selects patrol motion, while the
+simulator uses scripted logic for approach, assistance, confirmation, collision recovery and
+battery hand-over. The clear benchmark uses proxy sensing. The audio model uses the nearest
+unrescued victim to generate a voice-activity cue and noisy bearing and range. The visual
+confirmation rule marks a rescue based on true horizontal distance within a 10 m gate. Neither
+step estimates detector accuracy from real sensor observations. The mission ends when all
+victims are marked rescued or when it hits a termination limit~\cite{repo11,repo5}.
+
+The main configuration has five victims, a 10--135 m spawn annulus with uniform-in-radius
+sampling, and a 25 m hearing radius. Parity uses three victims, a 20--120 m annulus and a 60 m
+hearing radius. Area retains the main bounds and hearing setting but samples uniformly over the
+annulus area. In main and parity, uniform-in-radius draws place more probability per unit area
+near the center. These settings represent the benchmark's proxy parameters. Parity changes
+multiple factors together. The simulator advances by 0.2 s per step and uses a 1,500-step, 300 s
+horizon in these configurations~\cite{repo12,repo13,repo14,repo1}.
+
+\subsection{Policy and legacy information model}
+
+The shared PPO actor maps the drone's observation to movement commands. During optimization, the
+centralized value function uses the aggregated local observations and the global feature vector.
+The evaluation wrapper uses the frozen actor's mean action. The legacy GNN receives the current
+hidden features of neighbors across available graph edges, and successive graph layers can pass
+information across multiple hops within one environment step. The legacy MHA receives relative
+position tokens from neighbor tables. The actor also sees the true global rescued fraction in
+legacy mode, and scripted allocation reads other drones' live state for reroutes and hand-overs.
+The legacy no-communication variant removes learned neighbor communication together with
+scripted rescue broadcasts, map sharing and hand-overs~\cite{repo9,repo15,repo4}.
+
+\subsection{Received-message protocol}
+
+Received mode changes what actors and scripted decisions can learn about other drones. The
+simulator delivers a round of timestamped neighbor state per step. It independently drops
+eligible message copies with a configured Bernoulli probability and applies a hard range limit.
+A receiver keeps the newest snapshot it heard from each neighbor. The payload includes position,
+velocity, battery, mission state, delegation and availability information, and hand-over
+acknowledgement. Coverage maps and rescue events propagate one hop per step. The actor's rescued
+count is derived from its own and received rescue events. The simulator uses true victim
+identifiers to merge duplicates. Ground truth also enters the training reward and central
+critic. Clear sensing and the geometric confirmation rule remain in the
+environment~\cite{repo5,repo16,repo11}.
+
+Both received encoders read tokens built from the same timestamped payload and masks. GNN
+applies repeated star attention between the ego drone and its received tokens without
+transmitting a learned embedding. MHA uses multi-head cross-attention over the tokens and a
+learned null token. Token age is an input and entries older than 50 steps are masked. Scripted
+helper selection uses entries up to 25 steps old, and the receiver decides from its own state
+whether it can accept. A hand-over request is retried until acknowledgement or timeout. The
+platform models proximity sensing separately for collision avoidance. These assumptions define
+an encoder comparison under the same interface~\cite{repo16,repo9,repo11,repo5}.
+
+The chosen training objective charges each agent for the remaining fraction of unrescued victims
+over time, credits rescues, and penalizes its collisions. The full-training configuration sets
+the optional coverage coefficient to zero. The pilot was used for go/no-go on tuning seeds.
+Reward selection used MHA first and carried the selected setting over to GNN. For the planned
+final comparison both encoders train on main with five drones for 1,000,000 environment steps
+per run. The amended training seeds are 1, 2 and 3. Pilot training seed 0 is omitted from the
+final checkpoint ensemble. The final evaluation uses a separate prespecified held-out episode
+set and requires a final checkpoint from every planned run~\cite{repo5,repo17,repo18}.
+
+\subsection{Baselines and tuning}
+
+The lawnmower distributes parallel sweep paths among the starting drones. Greedy patrol chooses
+a nearby unseen cell using its known coverage map. Star sweep follows the built-in patrol
+pattern, and random provides a noncoverage reference. Lawnmower lane spacing and commanded speed
+and greedy commanded speed are grid-searched separately for each setup and team size on seeds
+5000--5029. For each group, the tuning script picks the candidate with the lowest mean
+horizon-penalized time. The legacy grid contains 333 settings across all setups and sizes. Tuned
+lawnmower, greedy and PPO share the 15 m/s maximum speed, while star sweep targets 12 m/s.
+Received-mode baselines are retuned with the same grid on the same tuning seeds under the
+revised message model. The grid is finite, and the cap is a limit on commands and realized
+velocities can vary by controller~\cite{repo2,repo8,repo1,repo5}.
+
+\subsection{Evaluation and statistical analysis}
+
+The legacy evaluation pairs methods on episode seeds 9000--9029 for each of the main, parity and
+area setups and at three, five and ten drones. The policies trained at five drones in main. At
+each setup and size, the analysis averages the learned method's three training checkpoints
+within each episode seed, then compares matched episode outcomes. This yields 30 units per
+complete comparison and avoids treating repeated evaluations on the same episode as independent.
+Training seed spread is reported separately. The main setup was selected using earlier baseline
+runs on seeds 1000--1007. The tuning and published legacy evaluation use separate seed
+sets~\cite{repo1,repo19,repo3}.
+
+The primary score takes elapsed time to the last rescue for completed episodes and assigns the
+full 300 s horizon to unfinished episodes, including early failures. The unfinished fraction
+accompanies the score. Detection-to-confirmation is conditional on a rescued victim having a
+recorded first voice-activity trigger. The legacy paired Wilcoxon tests use lawnmower as the
+reference and apply Holm correction over 18 tests within each setup. The received-mode primary
+analysis compares GNN-PPO and MHA-PPO separately with tuned lawnmower and applies a single Holm
+correction across 18 comparisons spanning the three sizes and three setups. It uses the same
+pairing principle and reports the unfinished fraction. The paired tests address the logged
+checkpoint ensemble on the tested episode seeds. The received-mode results are
+TBD~\cite{repo3,repo11,repo20,repo5}.
+
+\subsection{Unreal/AirSim demonstration}
+
+The packaged Unreal map contains mannequins that the simulator places at sampled world
+positions. The demo points the camera using a bearing and requests a scene frame from AirSim.
+Its confirmation logic checks that a frame buffer is present and uses the known horizontal
+distance to the nearest unresolved victim for the confidence score. The same bearing is supplied
+as the camera and target angle in this path. The demonstration exercises scene placement, camera
+calls and the scripted rescue workflow. Trained PPO policies were not run in Unreal, and the
+demonstration supplies no comparative mission or detector
+result~\cite{repo6,repo21,repo7,repo22}.
+
+\section{Results}
+\subsection{FastEnv Legacy Comparison}
+
+The table describes the legacy implementation with privileged information available through the
+paths described in Method~\cite{repo1}.
+
+Table~\ref{tab:legacy} preserves the draft's three legacy setup comparisons.
+Figures~\ref{fig:fair-main}--\ref{fig:fair-area} reserve space for the corresponding
+legacy figures from the repository generator~\cite{repo27}.
+
+\begin{table*}[t]
+\caption{Legacy FastEnv mean horizon-penalized time in seconds. Parentheses show
+Holm-adjusted p-values versus tuned lawnmower within each setup.}
+\label{tab:legacy}
+\centering
+\begin{tabular}{lrrrr}
+\toprule
+Setup & Drones & Lawnmower & GNN-PPO & MHA-PPO \\
+\midrule
+Main & 3 & 40.6 & 57.9 (0.0002) & 51.3 (0.012) \\
+Main & 5 & 29.0 & 33.6 (0.120) & 33.0 (0.128) \\
+Main & 10 & 22.9 & 18.6 (0.012) & 18.7 (0.008) \\
+\addlinespace
+Parity & 3 & 22.9 & 22.1 (1.000) & 23.5 (1.000) \\
+Parity & 5 & 20.1 & 21.2 (1.000) & 22.3 (1.000) \\
+Parity & 10 & 14.7 & 13.5 (1.000) & 13.6 (1.000) \\
+\addlinespace
+Area & 3 & 46.3 & 54.9 (0.215) & 58.0 (0.010) \\
+Area & 5 & 31.0 & 34.2 (0.215) & 34.5 (0.215) \\
+Area & 10 & 42.3 & 19.4 (0.010) & 21.7 (0.215) \\
+\bottomrule
+\end{tabular}\par\smallskip
+{\footnotesize Source: repository paired-test CSVs~\cite{repo23,repo24,repo25}.}
+\end{table*}
+
+In main, lawnmower was faster than either learned policy at three drones. Both comparisons were
+inconclusive at the five-drone training size, with lawnmower ahead on the mean. At ten drones
+both PPO policies had lower scores. No parity comparison reached significance. Because parity
+changes the victim count and placement bounds as well as the acoustic radius, it does not
+isolate the effect of the hearing setting~\cite{repo23,repo24,repo12,repo13}.
+
+In area, MHA-PPO was slower than lawnmower at three drones. At ten drones GNN-PPO had a lower
+score than lawnmower. Two of the 30 lawnmower episodes remained unfinished and each contributed
+300 s. The lawnmower median was 23.7 s and its completion-only mean was 23.9 s, both post hoc
+descriptions. In the primary score the two failures remain part of controller performance. The
+benchmark did not plan a direct statistical comparison between PPO encoders~\cite{repo25,repo1}.
+
+\begin{figure*}[t]
+\centering
+\legacyfigure{eval_fair_main.pdf}
+\caption{Legacy FastEnv main setup. Panels show horizon-penalized time,
+rescue success, coverage and energy by method and swarm size, with 95\% confidence
+intervals over episode seeds. The published time score assigns the horizon to
+unfinished episodes.}
+\label{fig:fair-main}
+\end{figure*}
+
+\begin{figure*}[t]
+\centering
+\legacyfigure{eval_fair_parity.pdf}
+\caption{Legacy FastEnv parity setup. Panels show horizon-penalized time,
+rescue success, coverage and energy by method and swarm size, with 95\% confidence
+intervals over episode seeds. The published time score assigns the horizon to
+unfinished episodes.}
+\label{fig:fair-parity}
+\end{figure*}
+
+\begin{figure*}[t]
+\centering
+\legacyfigure{eval_fair_area.pdf}
+\caption{Legacy FastEnv area setup. Panels show horizon-penalized time,
+rescue success, coverage and energy by method and swarm size, with 95\% confidence
+intervals over episode seeds. The published time score assigns the horizon to
+unfinished episodes.}
+\label{fig:fair-area}
+\end{figure*}
+
+\subsection{Received Mode and Unreal Status}
+\textbf{FastEnv, received.} Held-out mission scores, unfinished fractions and paired tests are
+TBD. The protocol uses the pilot to select settings and make a training decision~\cite{repo5}.
+
+\textbf{Unreal, legacy perception and mission paths.} Post-fix RGB results, forest and night
+comparisons, and learned patrol mission scores are TBD. An early RGB diagnostic documented poor
+YOLO matches with the cause unresolved. Mannequin appearance, viewpoint, scale and exposure were
+not isolated. Pre-fix frames are excluded because untagged occluders could leave a victim
+visible in segmentation and infrared. The infrared brightness depends on the segmentation ID
+assigned to the object, so it supplies no independent measure of thermal detector performance.
+Fog visibility calibration failed. A restricted contrast check has a prespecified acceptance
+rule and its result is TBD~\cite{repo6,repo26,repo10}.
+
+\section{Limitations and Reproducibility}
+Legacy results have access asymmetries. The GNN reads current neighbor features and propagates
+information within a step that the packet model does not deliver. The global rescued fraction
+and scripted use of remote live state also bypass the channel. Simultaneous coverage credit
+depends on drone index in legacy training, and the logged reward behavior shows that higher
+return need not imply faster rescue. In addition, the communication-off setting combines several
+interventions. These factors limit causal statements about the encoder or the effect of
+communication~\cite{repo4,repo1}.
+
+Received mode removes some of those information shortcuts under a simplified channel.
+Independent packet loss with a fixed range does not test correlated losses, latency or real
+radios. Exact victim identifiers simplify association, and the proximity layer and proxy sensors
+rely on simulated geometry. The centralized critic and reward deliberately use simulator truth
+during training. The selected reward may favor the architecture used to choose it. The protocol
+also discloses an extra plumbing check before the pilot and records that a resumed run restarts
+its random stream. The star encoder studies aggregation over supplied neighbor messages without
+testing network-wide graph routing~\cite{repo5,repo16}.
+
+The legacy experiments cover a small set of sizes, proxy sensor settings and spawn
+distributions. The outcome-informed choice of the main hearing setting limits generalization,
+and parity changes several variables at once. Using separate episodes and paired analysis does
+not make the training checkpoints an independent sample per episode, and a non-significant
+result leaves a difference unresolved. The horizon score blends failure with slower completion.
+In area at the largest size the tuned lawnmower's incomplete episodes materially affect its
+mean, so completion-only estimates are descriptive and post hoc. Latency after detection
+excludes failures and therefore has a different denominator from the mission
+score~\cite{repo1,repo4}.
+
+FastEnv uses proxy sensing and simplified motion and energy, so the benchmark does not establish
+the performance of physical airframes, sensors or batteries. The Unreal demonstration uses
+mannequins and geometric confirmation. Pre-fix images are excluded because untagged geometry
+could fail to hide victims in segmentation and infrared. Changes to scene lighting complicate
+comparisons across builds, the fog visibility calibration failed, and infrared brightness is
+assigned from segmentation labels. Offline RGB validation needs scene-level holdouts and
+explicit treatment of hidden victims and missing views. Early YOLO misses have no established
+cause. Audio calibration remains limited by incompatible evaluator and fitter schemas in the
+reviewed path and by the synthetic propagation model. Low bearing-intersection residuals alone
+do not establish that the estimated position lies in front of the reporting
+drones~\cite{repo6,repo26,repo10}.
+
+The published legacy tables were generated from episode logs by the repository's results
+scripts. The archived episode logs, the generator revision and the Python dependency versions
+determine reproduction. Exact artifact hashes and an independent rebuild check are
+TBD~\cite{repo1,repo28,repo3}.
+
+\section{Conclusion}
+In the legacy FastEnv benchmark, the comparison between PPO and tuned lawnmower changed with the
+swarm size and setup. Lawnmower had the better small-swarm result in main, the comparison was
+inconclusive at the training size, and both PPO policies scored lower at the largest main size.
+The parity tests were inconclusive at all tested sizes. The meaningful claim is about the
+implemented patrols and the specified penalty for incomplete missions. The evidence leaves the
+outcome under received messages open, and the Unreal demonstration does not establish transfer
+of the trained policies. Received-mode results remain TBD~\cite{repo1,repo5,repo6}.
+
+\begin{thebibliography}{99}
+\bibitem{repo1}
+SwarmSAR repository, \path{results/README.md}.
+
+\bibitem{repo2}
+SwarmSAR repository, \path{swarmsar/agents/baselines.py}.
+
+\bibitem{repo3}
+SwarmSAR repository, \path{scripts/make_tables.py}.
+
+\bibitem{repo4}
+SwarmSAR repository, \path{coordination/review_T3.md}.
+
+\bibitem{repo5}
+SwarmSAR repository, \path{configs/RETRAIN_PROTOCOL.md}.
+
+\bibitem{repo6}
+SwarmSAR repository, \path{unreal/SETUP.md}.
+
+\bibitem{repo7}
+SwarmSAR repository, \path{swarmsar/env/disaster_env.py}.
+
+\bibitem{TODO}
+[citation needed] Coverage path planning and multi-robot area partitioning.
+
+\bibitem{TODO2}
+[citation needed] Search planning with variable sensing footprint.
+
+\bibitem{repo8}
+SwarmSAR repository, \path{scripts/tune_baselines.py}.
+
+\bibitem{TODO3}
+[citation needed] Proximal policy optimization.
+
+\bibitem{TODO4}
+[citation needed] Multi-agent PPO with centralized training and decentralized execution.
+
+\bibitem{TODO5}
+[citation needed] Graph attention and multi-head cross-attention.
+
+\bibitem{repo9}
+SwarmSAR repository, \path{swarmsar/agents/ppo.py}.
+
+\bibitem{TODO6}
+[citation needed] Simulation benchmarks and simulator-to-field transfer in aerial search and rescue.
+
+\bibitem{TODO7}
+[citation needed] Evaluation of aerial person detection under occlusion and domain shift.
+
+\bibitem{repo10}
+SwarmSAR repository, \path{coordination/from_codex/review_T6.md}.
+
+\bibitem{repo11}
+SwarmSAR repository, \path{swarmsar/env/fast_env.py}.
+
+\bibitem{repo12}
+SwarmSAR repository, \path{configs/eval_fair_main.yaml}.
+
+\bibitem{repo13}
+SwarmSAR repository, \path{configs/eval_fair_parity.yaml}.
+
+\bibitem{repo14}
+SwarmSAR repository, \path{configs/eval_fair_area.yaml}.
+
+\bibitem{repo15}
+SwarmSAR repository, \path{swarmsar/evaluation.py}.
+
+\bibitem{repo16}
+SwarmSAR repository, \path{swarmsar/env/received.py}.
+
+\bibitem{repo17}
+SwarmSAR repository, \path{configs/full_gnn.yaml}.
+
+\bibitem{repo18}
+SwarmSAR repository, \path{configs/full_mha.yaml}.
+
+\bibitem{repo19}
+SwarmSAR repository, \path{scripts/evaluate.py}.
+
+\bibitem{repo20}
+SwarmSAR repository, \path{scripts/analyse_final.py}.
+
+\bibitem{repo21}
+SwarmSAR repository, \path{scripts/launch_demo.ps1}.
+
+\bibitem{repo22}
+SwarmSAR repository, \path{swarmsar/perception/vision/simulated_detector.py}.
+
+\bibitem{repo27}
+SwarmSAR repository, \path{scripts/make_figures.py}.
+
+\bibitem{repo23}
+SwarmSAR repository, \path{results/tables/fair_main_tests.csv}.
+
+\bibitem{repo24}
+SwarmSAR repository, \path{results/tables/fair_parity_tests.csv}.
+
+\bibitem{repo25}
+SwarmSAR repository, \path{results/tables/fair_area_tests.csv}.
+
+\bibitem{repo26}
+SwarmSAR repository, \path{configs/SCENARIOS.md}.
+
+\bibitem{repo28}
+SwarmSAR repository, \path{scripts/make_results.ps1}.
+\end{thebibliography}
+
+\end{document}
