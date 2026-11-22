@@ -1,5 +1,23 @@
 # Written by scripts/tune_baselines.py (tuning seeds 5000-5029, never used for evaluation).
 setups:
+  area:
+    greedy:
+      3:
+        speed: 9.0
+      5:
+        speed: 9.0
+      10:
+        speed: 12.0
+    lawnmower:
+      3:
+        spacing: 50.0
+        speed: 15.0
+      5:
+        spacing: 70.0
+        speed: 15.0
+      10:
+        spacing: 80.0
+        speed: 15.0
   main:
     greedy:
       3:
@@ -17,4 +35,22 @@ setups:
         speed: 15.0
       10:
         spacing: 80.0
+        speed: 15.0
+  parity:
+    greedy:
+      3:
+        speed: 9.0
+      5:
+        speed: 15.0
+      10:
+        speed: 15.0
+    lawnmower:
+      3:
+        spacing: 100.0
+        speed: 15.0
+      5:
+        spacing: 160.0
+        speed: 15.0
+      10:
+        spacing: 160.0
         speed: 15.0
