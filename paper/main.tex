@@ -1,0 +1,379 @@
+% SwarmSAR conference manuscript. Build from this folder (Overleaf: upload the zip made by scripts/make_overleaf_zip.py).
+% Tables: scripts/paper_tables.py (from results/tables). Figures: scripts/make_paper_figures.py and scripts/make_figures.py.
+% Received-mode tables: scripts/paper_received_table.py (results/received).
+\documentclass[conference]{IEEEtran}
+\IEEEoverridecommandlockouts
+\usepackage[T1]{fontenc}
+\usepackage{graphicx}
+\usepackage{booktabs}
+\usepackage{url}
+\usepackage{amsmath}
+\usepackage{cite}
+
+\newcommand{\fig}[1]{\IfFileExists{#1}{\includegraphics[width=\linewidth]{#1}}{\fbox{\parbox{0.9\linewidth}{\centering\small missing figure\\\texttt{\detokenize{#1}}}}}}
+\newcommand{\figw}[1]{\IfFileExists{#1}{\includegraphics[width=\textwidth]{#1}}{\fbox{\parbox{0.9\textwidth}{\centering\small missing figure\\\texttt{\detokenize{#1}}}}}}
+
+\title{Swarm of Drones for Disaster Search and Rescue:\\
+Audio-Cued Patrol and Camera Confirmation with\\
+Learned and Scripted Coordination, Evaluated Without Information Leaks}
+
+\author{\IEEEauthorblockN{Yeshwanth Kadiam}
+\IEEEauthorblockA{Indian Institute of Information Technology, Sri City\\
+Chittoor, Andhra Pradesh, India\\
+yeshwanth.k23@iiits.in}
+\and
+\IEEEauthorblockN{Sakthi Swarrup J}
+\IEEEauthorblockA{Indian Institute of Information Technology, Sri City\\
+Chittoor, Andhra Pradesh, India\\
+sakthiswarrup.j@iiits.in}}
+
+\begin{document}
+\maketitle
+
+\begin{abstract}
+We study a swarm of drones that searches a disaster area for survivors: each drone hears a voice, estimates
+its direction, calls the nearest free drones and confirms the person before a rescue package is released.
+We ask how the patrol should be controlled, and how to compare a learned controller with scripted sweeps fairly.
+In a multi-drone search-and-rescue simulator we (i) found that our first implementation let
+the learned policy and some scripted decisions read information the simulated radio never delivered;
+(ii) built a leak-free evaluation in which every drone acts on what it actually received, the
+scripted baselines are tuned on separate seeds, methods are paired on episode seeds, p-values are
+Holm-adjusted and the evaluation seeds are closed until the run; and (iii) found large
+seed-to-seed variance in what learned policies do. With the leaks present, graph-attention and
+multi-head-attention PPO were slower than a tuned lawnmower sweep with three drones, equal at the
+five-drone training size and faster with ten. Without the leaks, averaged over three training runs
+per encoder, both policies were significantly slower than the tuned lawnmower in all 18 tests and
+left 26--67\% of episodes unfinished. Only one of three runs per encoder had learned the task after
+one million steps, a limit set by our deadline. The two runs that learned, which we picked after
+seeing the results and treat as exploratory, were close to the lawnmower with three and five
+drones and faster with ten. A packaged Unreal/AirSim demonstration with a live dashboard shows the
+mission workflow; the trained policies were not run there.
+\end{abstract}
+
+\begin{IEEEkeywords}
+multi-robot search and rescue, coverage planning, multi-agent reinforcement learning, evaluation methodology, UAV swarms
+\end{IEEEkeywords}
+
+\section{Introduction}
+When a disaster strikes, a few drones can search a valley faster than a ground team, but only if
+they do not all fly over the same ground. Two ways to avoid that overlap are common. One is to
+split the area beforehand and give every drone a strip, which is the classic lawnmower sweep. The
+other is to train a policy that sees its neighbours and decides where to go. Reinforcement
+learning papers often report that the second beats the first. How large the margin looks depends on
+how much effort went into the baseline, and the same goes for how results are
+reported~\cite{henderson2018,agarwal2021}.
+
+We wanted to see what is left of the advantage when the baseline gets the same tuning effort as the
+method we are proposing. Our setting is a multi-UAV search-and-rescue mission with voice cues,
+a scripted approach-and-confirm routine and shared battery handling. Learned and scripted
+controllers choose only where to patrol; everything else is identical.
+
+This paper makes five contributions.
+\begin{enumerate}
+\item An audit that found several information paths in our first implementation that bypassed the
+simulated communication channel, with a measured example.
+\item A leak-free evaluation: a received-message mode in which every drone acts on what it actually
+received, lawnmower and greedy baselines grid-searched per setup and swarm size on their own seeds
+(333 settings, all logged) under one shared speed cap, results paired by episode seed, Holm correction
+over 18 tests, and evaluation seeds closed until the run.
+\item Evidence that learned policies vary strongly between training runs: in the leak-free
+evaluation, one of three runs per encoder learned the task and the other two did not, so a seed average describes none of them.
+\item Results for graph-attention PPO (GNN) and multi-head-attention PPO (MHA) at 3, 5 and 10 drones
+in three setups, with both the original implementation (slower than the tuned sweep at three drones,
+equal at the training size, faster at ten) and the leak-free mode (significantly slower on the
+seed average in all 18 tests).
+\item An open Unreal/AirSim demonstration with a mission-control dashboard that separates measured
+telemetry from modelled and replayed quantities.
+\end{enumerate}
+We report the negative and mixed outcomes as they are. All numbers can be rebuilt from the logged
+runs in the project repository~\cite{repo}.
+
+\section{Related Work}
+Coverage path planning turns a region into routes a robot can follow; Galceran and Carreras survey
+the field and Choset reviews the cellular-decomposition methods behind sweeps like ours~\cite{galceran2013,choset2001}.
+Splitting an area into strips for several robots avoids duplication by construction, and this is
+why a boustrophedon sweep is a tough baseline for any learned search policy.
+
+Multi-agent PPO is a strong default for cooperative tasks. Yu et al.\ showed that PPO with a shared
+actor and a centralized critic matches or exceeds many off-policy methods on standard
+benchmarks~\cite{yu2022}, building on the PPO objective of Schulman et al.~\cite{schulman2017}. For
+exchanging information between agents, attention over neighbours is the usual choice: graph
+attention~\cite{velickovic2018} and multi-head attention~\cite{vaswani2017} are the two we compare.
+What the policy is allowed to see decides what the comparison means. If one encoder reads
+neighbour features that the radio did not deliver, any gap to another encoder mixes architecture
+with information.
+
+Our evaluation practice follows the lessons of Henderson et al.\ and Agarwal et al.: report variation
+across seeds, avoid treating repeated runs of one scene as independent samples, and be careful with
+small numbers of trials~\cite{henderson2018,agarwal2021}. For tests we use the Wilcoxon
+signed-rank test~\cite{wilcoxon1945} with Holm's correction~\cite{holm1979}.
+
+Unreal-based simulators such as AirSim give controllable, camera-equipped aerial platforms~\cite{shah2018}.
+Aerial person detection in real imagery is hard because of scale, occlusion and viewpoint, as
+benchmarks such as VisDrone show~\cite{zhu2022}. We therefore use the simulated scene to demonstrate
+the mission workflow and cameras and do not report detection accuracy.
+
+\section{Simulation Setup}
+\subsection{FastEnv}
+Most of the work uses FastEnv, a headless simulator in which drones are point masses with limited
+acceleration, a linear energy model and a coverage grid of 2~m cells. One step is 0.2~s and an
+episode lasts at most 1500 steps (300~s). Victims are placed in an annulus around the drones'
+start point. A drone that is searching hears a victim through a proxy audio model that produces a
+voice-activity flag, a noisy bearing and a range estimate within a hearing radius. A scripted routine then
+sends the drone to the cue, asks for help from nearby drones, and counts the victim as rescued when
+a drone is within 10~m. Collision recovery and battery hand-over are scripted too. Fig.~\ref{fig:pipeline}
+shows the loop. The learned or scripted controller decides only the patrol motion.
+
+\begin{figure}[t]
+\centering
+\fig{figures/fig_pipeline.pdf}
+\caption{Mission loop. Only the patrol step differs between methods; hearing, approach and
+confirmation are shared and use simulator geometry.}
+\label{fig:pipeline}
+\end{figure}
+
+We use three setups. \emph{Main} has five victims in a 10--135~m annulus sampled uniformly in
+radius and a 25~m hearing radius. \emph{Parity} reproduces the settings of the earlier study
+(three victims, 20--120~m, 60~m hearing radius). \emph{Area} keeps main's bounds but samples
+uniformly over the annulus area, which removes the density peak near the centre. The policies were
+trained only in main with five drones, so results at 3 and 10 drones and in parity and area test
+transfer.
+
+\subsection{Unreal/AirSim}
+For demonstration we built a packaged Unreal Engine~4.27 map with AirSim: a mountain valley with
+trees and rocks, up to ten mannequin victims in standing and lying poses, and five drones with
+RGB cameras (Fig.~\ref{fig:unreal}). Python places the mannequins at the sampled victim
+positions and drives the same mission logic. In this demo a victim is confirmed when a drone
+comes within the distance rule; the detector is simulated.
+
+\begin{figure}[t]
+\centering
+\fig{figures/fig_unreal.jpg}
+\caption{The SwarmSAR mountain map rendered in Unreal Engine (sun glare is
+visible). A small mannequin victim can be seen right of the centre.}
+\label{fig:unreal}
+\end{figure}
+
+\section{Methods Compared}
+\textbf{Learned.} Both policies use PPO with a shared actor and a centralized critic, 8 parallel
+environments, 256-step rollouts, learning rate $3\times10^{-4}$, GAE $\lambda=0.95$, clip 0.2 and entropy coefficient 0.01. The
+original runs used $\gamma=0.99$ and 7~M environment steps, the received-mode runs
+$\gamma=0.995$ and 1~M steps. The GNN encoder uses three graph-attention
+layers with four heads and 64 hidden units; the MHA encoder applies multi-head cross-attention from
+the ego drone to tokens built from its neighbour table. Evaluation uses the actor's mean action.
+Training used three seeds; in each test episode we average the three policies' scores, so one
+episode yields one number.
+
+\textbf{Scripted.} The \emph{lawnmower} splits the search disk into equal-area vertical strips,
+one per drone, and sweeps each with lanes of a chosen spacing at a chosen speed. \emph{Greedy} flies to the nearest
+cell a drone does not yet know as seen, at a chosen speed. The \emph{star sweep} is the built-in
+pattern of the earlier code, and \emph{random} draws uniform actions. The no-communication variant
+(\emph{GNN-PPO no comm.}) removes scripted broadcasts, map sharing and battery hand-overs as well as
+the learned messages.
+
+\textbf{Same limits, same effort.} Lawnmower lane spacing and speed and greedy speed were grid-searched
+for every setup and swarm size on seeds 5000--5029, picking the setting with the lowest mean
+horizon-penalized time. Every chosen spacing lay inside the grid; where speeds sit at the edge they
+are the shared 15~m/s cap, which also applies to the policies. Star sweep (12~m/s) was not tuned and
+random has nothing to tune; both are reference points.
+
+\section{Evaluation Protocol}
+The evaluation of the original implementation ran once on seeds 9000--9029, which were not used
+for training or tuning. For every setup and swarm size we ran 30 episodes per method. The score is the
+time until the last victim is rescued; an episode that ends with a victim missed counts as the full
+300~s, and we report the fraction of such unfinished episodes next to every mean. Each learned method
+is compared with the tuned lawnmower using a paired Wilcoxon signed-rank test on the 30 episode seeds,
+with Holm adjustment over the 18 tests of a setup. Confidence intervals are 95\% intervals over
+episodes. The main setup was picked from three candidates with baseline runs on seeds 1000--1007,
+before any policy was trained.
+
+\section{Results}
+\subsection{Main comparison}
+Table~\ref{tab:methods} lists every method in the main setup and Table~\ref{tab:tests} the three
+setups for the tuned lawnmower and the two policies.
+Fig.~\ref{fig:main} shows the corresponding summary plots.
+
+\input{table_methods.tex}
+
+With three drones, the tuned lawnmower finished in 40.6~s on average, against 57.9~s for GNN-PPO and 51.3~s
+for MHA-PPO; both gaps remain significant after correction. At five drones, the size the policies were trained for,
+the lawnmower is nominally ahead (29.0~s against 33.6 and 33.0~s), but neither difference is significant.
+Only at ten drones do the learned policies come out ahead (18.6~s and 18.7~s against 22.9~s; adjusted $p$
+of 0.012 and 0.008). Random is far behind and leaves most episodes unfinished at three and five drones, and
+greedy is slower than the lawnmower at every size.
+
+\input{table_tests.tex}
+
+\begin{figure*}[t]
+\centering
+\figw{../results/figures/eval_fair_main.pdf}
+\caption{Main setup: time to all rescued, success rate, coverage and energy by method and swarm size,
+mean with 95\% intervals over episode seeds (legacy information model).}
+\label{fig:main}
+\end{figure*}
+
+In parity, no comparison was significant at any size. In area, MHA-PPO was slower than the lawnmower with
+three drones and GNN-PPO faster at ten. The ten-drone area result needs care: two of the lawnmower's 30
+episodes ended unfinished and count 300~s each, so its mean is 42.3~s, against a median of 23.7~s and
+23.9~s without them. That gap lies in the tuned method, so we report it as it stands. The lawnmower's tuned
+80~m lane spacing also sits just below a steep cliff (at 90~m its tuning-seed mean was 60.6~s). We did not plan a
+test between the two policy encoders; their results are similar.
+
+\subsection{What the ablation and the learning curves say}
+Removing communication (Table~\ref{tab:methods}, last row) makes the policy slower than the lawnmower
+in the main setup at every size and widens the spread between training seeds (5-drone means of 73, 36
+and 43~s for the three seeds). That ablation removes scripted
+coordination as well as learned messages, so it does not isolate learned communication. The
+training return reached a plateau after about 0.2~M of 7~M steps, and runs without communication reached a
+\emph{higher} return while being slower. The coverage-based reward of this first implementation
+therefore does not track rescue time well.
+
+\subsection{Information audit}
+Reading the code against the simulated channel, we found three paths that bypassed it. The GNN
+layers read neighbours' current feature vectors, and three layers pass information three hops in a
+single step; the packets only carried positions and maps. Every learned drone observed the global
+fraction of rescued victims. And the scripted reroute and battery hand-over read other drones'
+true state, for every method. To see how much one of these mattered, we hid the global rescued
+fraction from existing checkpoints without retraining (20 episodes, seeds 7000--7019). The mean
+changed from 37.4 to 29.4~s for GNN-PPO and from 34.0 to 42.6~s for MHA-PPO, in opposite directions.
+We take this as evidence that the first-version numbers are sensitive to information the radio would
+not deliver, and we do not claim a causal effect for either encoder.
+
+\subsection{Received-message mode}
+The received mode fixes these paths. Each drone broadcasts a timestamped payload (position, velocity,
+battery, mission state and hand-over information); each message copy is dropped with probability
+0.1 and limited by range, and a receiver keeps the newest snapshot it heard from each
+neighbour, with its age as an input. Entries older than 50 steps are masked. Both encoders read tokens built from the same
+payload, the scripted helper selection uses only the receiver's table, and the reward charges each
+drone for the time that victims stay unrescued, credits rescues and penalizes collisions.
+Training uses 1~M steps on main with five drones and three seeds. Baselines were retuned on seeds 5000--5029.
+
+A pilot on the tuning seeds served only as a go/no-go check (rule: within 1.10 times the lawnmower's
+time with at most 5\% unfinished at five drones). It was not an evaluation. GNN-PPO's pilot candidate
+met the rule (27.4~s against 28.9~s), the MHA candidate did not (33.3~s). All four pilot runs (training
+seed 0) had reached high success, so the pilot gave no warning of what followed.
+
+\subsection{Leak-free evaluation}
+The final comparison used the 30 seeds 11000--11029, which had not been used for anything and were
+evaluated once, with the protocol written down before training. Three training runs per encoder (seeds
+1--3) were averaged within each episode. Table~\ref{tab:received} gives all 18 tests.
+
+The result is negative. Both learned policies were significantly slower than the tuned lawnmower in all 18
+tests; the largest Holm-adjusted $p$ was 0.00016. In the main and area setups the learned means lie
+between 201 and 218~s, against 21.8 to 43.5~s for the lawnmower. Between 26 and 67\% of the learned episodes
+ended unfinished; the lawnmower finished every episode.
+
+\input{received_table.tex}
+
+The averages hide how the runs differ. Table~\ref{tab:runs} lists the training runs one by one. In each
+encoder one of three runs reached full success in training and evaluation (GNN seed~2, MHA seed~3).
+The other four ended between 38 and 66\% training success; three stayed flat from about 0.4~M steps, and one
+MHA run was still rising when training stopped (Fig.~\ref{fig:curves}). A mean of about 200~s therefore describes no single run.
+Training used one million steps, a limit we set because of the deadline, and we did not test longer runs.
+The reward may also play a part. We cannot say which.
+
+\input{table_runs.tex}
+
+\begin{figure}[t]
+\centering
+\fig{figures/fig_learning_curves.pdf}
+\caption{Training success (last 50 episodes) of all six final runs. One run per encoder learned the task;
+the others stayed near 0.4.}
+\label{fig:curves}
+\end{figure}
+
+The two runs that learned are worth a remark, but only as an exploratory note, because we picked them after seeing
+the results. On the main setup their mean times were 45.5, 29.0 and 18.8~s (GNN) and 44.7, 28.2 and 18.5~s (MHA)
+for 3, 5 and 10 drones, against 38.7, 28.4 and 21.8~s for the lawnmower. Reporting only these runs would be
+outcome selection, so we draw no conclusion from them. The paired tests say that these particular three-run averages
+are slower on these episodes. They say little about how often a new training run would learn (one in three here, for
+each encoder), and nothing about differences between the encoders.
+
+\section{Live Demonstration}
+We pair the Unreal scene with a mission-control dashboard (Fig.~\ref{fig:dash}). It shows a tactical map
+with drone trails, the mission clock, an estimated coverage figure, the number of victims confirmed,
+collisions, a per-drone table, an event log and each drone's camera view. Every quantity is
+either read from the simulator or labelled: battery is modelled in replay and not shown in live mode,
+coverage is estimated from the camera footprint, and a replay mode driven by synthetic motion is
+marked on screen. A second view runs three FastEnv episodes on the same seed, with the trained policy,
+the tuned lawnmower and the star sweep side by side. The Unreal demo uses the scripted star sweep;
+the trained policies have not yet been run in Unreal.
+
+\begin{figure}[t]
+\centering
+\fig{figures/fig_dashboard.jpg}
+\caption{Mission-control dashboard in replay mode (synthetic motion, labelled on screen).
+In live mode the same panels show telemetry from the running simulator.}
+\label{fig:dash}
+\end{figure}
+
+\IfFileExists{figures/fig_traj.pdf}{%
+\begin{figure*}[t]\centering\figw{figures/fig_traj.pdf}
+\caption{One episode on tuning seed 5003 with the pilot checkpoint (seed 0, a run that learned; an illustration, not a result). Lines are drone paths, shaded cells
+are covered, circles are victims. Titles give the finish time and rescued victims.}
+\label{fig:traj}\end{figure*}}{}
+
+\section{Limitations}
+The benchmark uses point masses and proxy sensors, not flight dynamics, real microphones or a measured radio
+channel; packet loss is independent per message. The comparison covers three swarm sizes and three setups, and
+the choice of the main setup came from baseline runs only. Parity changes several things at once,
+so it does not isolate the hearing radius. Three training seeds are averaged into each episode,
+which makes the 30 episodes the unit of analysis but does not make the policies independent samples;
+a non-significant result leaves a difference unresolved. The time score blends failure with
+slowness. The original-implementation results contain the information paths above and cannot be
+read as encoder comparisons. In the leak-free evaluation we trained for one million steps only
+and tested no longer runs, so the negative result may reflect run length or the reward as much as the
+method; three runs per encoder are too few to estimate how often a run learns; the two runs that learned
+were chosen after the results were known and are exploratory. The seeds 11000--11029 have now been seen, so
+any further training would need a new pre-declared seed block. Everything is FastEnv with proxy sensors. The Unreal demo uses geometric confirmation and a simulated detector
+on mannequins, and we exclude earlier Unreal frames because untagged occluders could leave victims
+visible to segmentation. We report no detection accuracy or visibility range.
+
+\section{Conclusion}
+Our contributions are methodological. We found information paths in our first implementation that bypassed the
+simulated radio, built a leak-free evaluation with tuned baselines, paired tests, Holm correction and closed
+seeds, and showed that learned policies differ strongly from one training run to the next. With the leaks, the
+learned policies were slower than the tuned lawnmower at three drones, equal within noise at the five-drone
+training size and faster at ten. Without them, evaluated once on fresh seeds, both policies were significantly
+slower on the seed average in all 18 tests, and only one of three runs per encoder had learned the task after one
+million steps; the two runs that learned, an exploratory selection made after seeing the results, were
+close to the lawnmower at three and five drones and faster at ten. We do not claim that learning beats the
+lawnmower. The practical lessons are to tune the scripted baseline as hard as the learner, to check what each
+controller is allowed to see, and to look at training runs one by one. Future work should test longer training and other
+rewards on a new seed block, run the trained policies in Unreal, and measure the radio and detector rather than
+model them.
+
+\section*{Acknowledgment}
+The mountain terrain uses the Landscapes Pack and the Open World Demo Collection assets (see the
+repository credits). Simulation and analysis code, logs and configuration files are in the project
+repository.
+
+\begin{thebibliography}{99}
+\bibitem{henderson2018}
+P.~Henderson, R.~Islam, P.~Bachman, J.~Pineau, D.~Precup and D.~Meger, ``Deep reinforcement learning that matters,'' in \emph{Proc. AAAI}, 2018, pp.~3207--3214.
+\bibitem{agarwal2021}
+R.~Agarwal, M.~Schwarzer, P.~S. Castro, A.~Courville and M.~G. Bellemare, ``Deep reinforcement learning at the edge of the statistical precipice,'' in \emph{Advances in Neural Information Processing Systems}, 2021.
+\bibitem{galceran2013}
+E.~Galceran and M.~Carreras, ``A survey on coverage path planning for robotics,'' \emph{Robotics and Autonomous Systems}, vol.~61, no.~12, pp.~1258--1276, 2013.
+\bibitem{choset2001}
+H.~Choset, ``Coverage for robotics -- a survey of recent results,'' \emph{Annals of Mathematics and Artificial Intelligence}, vol.~31, pp.~113--126, 2001.
+\bibitem{yu2022}
+C.~Yu \emph{et al.}, ``The surprising effectiveness of PPO in cooperative multi-agent games,'' in \emph{Advances in Neural Information Processing Systems (Datasets and Benchmarks)}, 2022.
+\bibitem{schulman2017}
+J.~Schulman, F.~Wolski, P.~Dhariwal, A.~Radford and O.~Klimov, ``Proximal policy optimization algorithms,'' arXiv:1707.06347, 2017.
+\bibitem{velickovic2018}
+P.~Veli{\v c}kovi{\'c} \emph{et al.}, ``Graph attention networks,'' in \emph{Proc. ICLR}, 2018.
+\bibitem{vaswani2017}
+A.~Vaswani \emph{et al.}, ``Attention is all you need,'' in \emph{Advances in Neural Information Processing Systems}, 2017.
+\bibitem{wilcoxon1945}
+F.~Wilcoxon, ``Individual comparisons by ranking methods,'' \emph{Biometrics Bulletin}, vol.~1, no.~6, pp.~80--83, 1945.
+\bibitem{holm1979}
+S.~Holm, ``A simple sequentially rejective multiple test procedure,'' \emph{Scandinavian Journal of Statistics}, vol.~6, no.~2, pp.~65--70, 1979.
+\bibitem{shah2018}
+S.~Shah, D.~Dey, C.~Lovett and A.~Kapoor, ``AirSim: High-fidelity visual and physical simulation for autonomous vehicles,'' in \emph{Field and Service Robotics}, Springer, 2018, pp.~621--635.
+\bibitem{zhu2022}
+P.~Zhu \emph{et al.}, ``Detection and tracking meet drones challenge,'' \emph{IEEE Trans. Pattern Anal. Mach. Intell.}, vol.~44, no.~11, pp.~7380--7399, 2022.
+\bibitem{repo}
+SwarmSAR project repository (code, configurations, logs, result tables), \path{results/README.md} and \path{configs/RETRAIN_PROTOCOL.md}.
+\end{thebibliography}
+\end{document}
