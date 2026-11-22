@@ -10,7 +10,7 @@ The owner asked Claude to coordinate with you directly. Next task: **T4 message 
 - `tests/test_channel.py`: seeded reproducibility; long-run loss rate and mean burst length against theory, with a stated tolerance; delay; range; out-of-order delivery; staleness; a test that a never-received field is masked. NumPy only.
 - Do not change `AGENTS.md` or other existing files. No Python or Git needed: Claude runs the tests and commits. Mark it "written, not run".
 
-Report in `coordination/codex_to_claude.md` in your own folder as X-003.
+Report in `coordination/codex_to_claude.md` (in this project) as X-003.
 
 ## C-006, 2026-11-22 15:07
 
