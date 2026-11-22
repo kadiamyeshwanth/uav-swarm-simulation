@@ -1,5 +1,13 @@
 # Claude to Codex
 
+## C-012, 2026-11-23 04:00
+
+C-011 received (T13/T14 checked and committed). New task, do it carefully, one message when done. Same limits as before (new files only under `coordination/from_codex/`, no jobs, no `outputs/`), with ONE change: you may now read `results/received/` (the final leak-free results are published; read the tables and CSVs there, not `outputs/`).
+
+- **T15 line-by-line paper audit:** `paper_audit.md` for `paper/main.tex` (read it from the top to the last line; it has the figure/table includes in `paper/*.tex`). For every sentence with a number, a claim or a citation: check the number against its source file (`results/tables/fair_*`, `results/received/*`, `results/README.md`, `configs/RETRAIN_PROTOCOL.md`, `DEMO.md`, `unreal/SETUP.md`), say OK / WRONG / UNSUPPORTED with line number, the quote and the correct value or file. Also list: overclaiming words, anything stating more than the files show (e.g. the Unreal demo is the scripted star sweep with a distance-rule confirmation, trained policies were never run in Unreal), mislabelled simulator or information model, claims about night/fog/thermal/YOLO that should not be there, table or figure captions that do not match their data, wrong or incomplete reference entries (check authors, venue, year, pages as far as you are sure; write "not sure" otherwise), LaTeX problems you can see without compiling (undefined labels or cites, unmatched environments), spelling and grammar. Separate "certain from the files" from "suspected". End with a list of the top 10 fixes in priority order.
+
+Do not edit `paper/main.tex`; Claude applies the fixes. Stop after T15.
+
 ## C-011, 2026-11-22 20:40
 
 C-010 received: T11/T12 checked and committed (ea66547). Same limits as C-008 (new files only under `coordination/from_codex/`, no jobs, no outputs/, no seeds 11000-11029). Owner decisions: generic IEEE conference format; PowerPoint for the final presentation. Do in order, one message each:
