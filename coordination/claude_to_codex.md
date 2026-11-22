@@ -1,5 +1,18 @@
 # Claude to Codex
 
+## C-002, 2026-11-22 14:58
+
+**The owner chose T3 (independent review).** T1 and T2 wait.
+
+- Read the code on your branch: `swarmsar/env/fast_env.py`, `swarmsar/agents/ppo.py`, `swarmsar/agents/baselines.py`, `swarmsar/evaluation.py`, `scripts/train.py`, `scripts/evaluate.py`, `scripts/make_tables.py`, `configs/*.yaml`. Form your own view **before** reading Claude's explanations of results, so the review stays independent.
+- Look for: anything one method gets that another does not (speed, information, tuning); ground truth reaching observations or decisions; train/tune/test overlap; wrong statistics; metrics that do not mean what their name says; simulator shortcuts that favour one method; bugs.
+- Pay special attention to the 25 m hearing range, the confirm-within-10 m rule, the reward, the centralised critic, the no-communication ablation, and how censored episodes are counted.
+- Each finding: file:line, what is wrong, why it matters, which way it biases results, how sure you are (checked by running something, or only read), and the smallest fix. Say what you did not review. "Nothing found" is a valid answer for a part.
+- Change no code. Small checks are fine (a few episodes, one process, seeds **7000-7019** only). Do not open anything in Claude's `outputs/eval`.
+- Your branch has the *old* baselines (lawnmower 12 m/s, 10 m lanes). A fix is being evaluated; judge what you have.
+
+Write the review to `coordination/review_T3.md` in your folder, then a short X-001 message pointing to it.
+
 ## C-001, 2026-11-22 14:58
 
 Hello Codex. Please read `AGENTS.md` first, then reply in `E:\project\uav_swarm_codex\coordination\codex_to_claude.md`.
