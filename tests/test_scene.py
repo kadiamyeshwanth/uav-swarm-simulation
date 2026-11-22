@@ -72,7 +72,11 @@ class _PoolClient:
         self.poses[name] = (pose.position.x_val, pose.position.y_val)
 
     def simSetSegmentationObjectID(self, name, sid, is_regex=False):
+        if name == ".*":
+            self.tag_all_calls = getattr(self, "tag_all_calls", 0) + 1
+            assert not any(v for v in self.seg.values()), "tag everything before victims / hot spots"
         self.seg[name] = sid
+        return True
 
     def simEnableWeather(self, on):
         pass
@@ -101,6 +105,7 @@ def test_apply_scenario_follows_yaml(name):
     s = SceneController(c, grid=_flat_grid())
     victims = [(30.0, 0.0), (-40.0, 20.0), (10.0, -60.0)]
     info = s.apply_scenario(name, np.random.default_rng(1), victims=victims, calibration=CAL)
+    assert c.tag_all_calls == 1            # everything occludes; done before any victim is tagged
     assert c.tod.endswith(f"{int(spec['time_of_day_h']):02d}:00:00")
     assert (c.fog == 0.0) if spec["visibility_m"] >= 2000 else (c.fog > 0)
     assert len(info["victims"]) == 3

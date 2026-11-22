@@ -168,6 +168,18 @@ class SceneController:
         cache[prefix] = names
         return names
 
+    def enable_occlusion(self) -> None:
+        """Make every object block the segmentation and infrared cameras.
+
+        Measured (2026-11-22): with ``InitMethod: None`` an object that was never given a
+        segmentation ID does not occlude those images at all (a victim 3 m underground or
+        behind a pine stayed visible); any ID, including 0, fixes it. Call before tagging
+        victims and hot spots. Landscape grass was not tested."""
+        if not getattr(self, "_occlusion_on", False):
+            if not self.client.simSetSegmentationObjectID(".*", 0, True):
+                raise RuntimeError("could not tag scene objects; segmentation would see through them")
+            self._occlusion_on = True
+
     def _park(self, names: Sequence[str]) -> None:
         for k, name in enumerate(names):
             self.client.simSetObjectPose(
@@ -227,7 +239,8 @@ class SceneController:
         if not self.available:
             raise RuntimeError("the running map has no victim actors / ground grid")
         victims = list(victims or [])
-        info: dict = {"scenario": name, "victims": [], "fires": [], "hot_spots": []}
+        self.enable_occlusion()
+        info: dict = {"scenario": name, "victims": [], "fires": [], "hot_spots": [], "trees": []}
 
         self.set_time_of_day(float(spec["time_of_day_h"]))
         vis = float(spec["visibility_m"])
@@ -253,8 +266,9 @@ class SceneController:
             if occ > 0 and used_trees < len(trees):
                 off = tree_offset_for_occlusion(occ, cal)
                 a = rng.uniform(0, 2 * math.pi)
-                self._put(trees[used_trees], vx + off * math.cos(a), vy + off * math.sin(a),
-                          rng.uniform(-math.pi, math.pi))
+                tx, ty, tyaw = vx + off * math.cos(a), vy + off * math.sin(a), float(rng.uniform(-math.pi, math.pi))
+                self._put(trees[used_trees], tx, ty, tyaw)
+                info["trees"].append({"actor": trees[used_trees], "x": tx, "y": ty, "yaw": tyaw, "victim": k, "canopy": True})
                 used_trees += 1
                 rec["canopy_offset_m"] = off
             n_around = {"dense": 3, "sparse": 1}.get(cover, 0)
@@ -262,8 +276,9 @@ class SceneController:
                 if used_trees >= len(trees):
                     break
                 d, a = rng.uniform(*AROUND_TREE_DIST_M), rng.uniform(0, 2 * math.pi)
-                self._put(trees[used_trees], vx + d * math.cos(a), vy + d * math.sin(a),
-                          rng.uniform(-math.pi, math.pi))
+                tx, ty, tyaw = vx + d * math.cos(a), vy + d * math.sin(a), float(rng.uniform(-math.pi, math.pi))
+                self._put(trees[used_trees], tx, ty, tyaw)
+                info["trees"].append({"actor": trees[used_trees], "x": tx, "y": ty, "yaw": tyaw, "victim": k, "canopy": False})
                 used_trees += 1
             info["victims"].append(rec)
         self._park(trees[used_trees:])

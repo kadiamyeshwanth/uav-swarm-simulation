@@ -35,8 +35,9 @@ from swarmsar.sim.scene import (CALIBRATION_PATH, FOREST_CLEARANCE_M, PARK_DISTA
 
 DRONE = ""                    # set in main(): the sim's first vehicle ("" in ComputerVision mode)
 SPOT = (12.0, 0.0)            # victim location (world NED, valley floor near the base)
-FOG_DENSITIES = [0.0, 0.01, 0.02, 0.05, 0.1, 0.2, 0.35, 0.5, 0.75, 1.0]
-FOG_DISTANCES = [10.0, 20.0, 30.0, 40.0, 60.0, 80.0]
+FOG_DENSITIES = [0.0, 0.01, 0.015, 0.02, 0.025, 0.03, 0.04, 0.05, 0.06, 0.08]
+FOG_DISTANCES = [10.0, 15.0, 20.0, 25.0, 30.0, 35.0, 40.0]
+FOG_HELD_OUT = (15.0, 25.0, 35.0)   # measured but not fitted: checks the fit
 TREE_OFFSETS = [0.0, 1.0, 2.0, 3.0, 4.0, 6.0, 8.0, 10.0, 12.0, 15.0]
 IR_IDS = [1, 25, 50, 75, 100, 125, 150, 175, 200, 225, 250, 255]
 SETTLE_S = 0.5
@@ -194,7 +195,7 @@ def fit_fog(rows, max_rms=4.0, max_target_lum=150.0):
     as the pine and k cannot be identified)."""
     from scipy.optimize import least_squares
     l0 = {r["distance_m"]: r["victim_lum"] for r in rows if r["density"] == 0.0}
-    good = sorted(d for d, v in l0.items() if v <= max_target_lum)
+    good = sorted(d for d, v in l0.items() if v <= max_target_lum and d not in FOG_HELD_OUT)
     dens, vis, fits = [], [], []
     for f in sorted({r["density"] for r in rows} - {0.0}):
         pts = [(r["distance_m"], r["victim_lum"]) for r in rows if r["density"] == f and r["distance_m"] in good]
@@ -206,7 +207,11 @@ def fit_fog(rows, max_rms=4.0, max_target_lum=150.0):
         linf, k = (float(v) for v in res.x)
         rms = float(math.sqrt(np.mean(res.fun ** 2)))
         ok = rms <= max_rms and 0 < k < 2.0
-        fits.append({"density": f, "fog_lum": linf, "k_per_m": k, "rms": rms, "accepted": ok})
+        ho = [(r["distance_m"], r["victim_lum"]) for r in rows if r["density"] == f
+              and r["distance_m"] in FOG_HELD_OUT and l0.get(r["distance_m"], 999) <= max_target_lum]
+        ho_err = [float(linf + (l0[x] - linf) * math.exp(-k * x) - y) for x, y in ho]
+        fits.append({"density": f, "fog_lum": linf, "k_per_m": k, "rms": rms, "accepted": ok,
+                     "held_out_rms": float(np.sqrt(np.mean(np.square(ho_err)))) if ho_err else None})
         if ok:
             dens.append(f)
             vis.append(math.log(20.0) / k)
@@ -253,6 +258,7 @@ def main():
     scene = SceneController(c, grid)
     scene.set_time_of_day(12.0)
     scene.set_fog(0.0)
+    scene.enable_occlusion()
     victims = scene.victim_actors
     for i, v in enumerate(victims):                                  # clear the area
         put(c, grid, v, PARK_DISTANCE_M, PARK_DISTANCE_M + 10 * i)
@@ -261,6 +267,16 @@ def main():
     lying = next(v for v in victims if v.endswith("lying"))
     tree = sorted(c.simListSceneObjects("ScenarioTree_.*"))[0]
 
+    if args.parts == ["fog"]:
+        cal = json.loads(args.out.read_text())
+        rows = measure_fog(c, grid, tree, scene)
+        cal["raw"]["fog"], cal["fog"] = rows, fit_fog(rows)
+        cal["fog"]["measured"] = time.strftime("%Y-%m-%d %H:%M")
+        args.out.write_text(json.dumps(cal, indent=2))
+        for q in cal["fog"]["fits"]:
+            print(f"FIT density {q['density']}: k={q['k_per_m']:.4f} V={math.log(20)/max(q['k_per_m'],1e-9):.0f} m "
+                  f"rms={q['rms']:.1f} held-out rms={q['held_out_rms']} accepted={q['accepted']}")
+        return
     if args.parts == ["trees"]:                     # re-measure the canopy edge only, merge
         cal = json.loads(args.out.read_text())
         print("Tree height ...")

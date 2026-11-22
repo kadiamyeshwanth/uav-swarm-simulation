@@ -34,7 +34,7 @@ from swarmsar import paths
 from swarmsar.perception.vision.dataset import save_id_color_map, save_sample
 from swarmsar.sim.airsim_client import airsim, connect
 from swarmsar.env.scenarios import load_specs
-from swarmsar.sim.scene import GroundGrid, SceneController, load_calibration, sample_ground_positions
+from swarmsar.sim.scene import PARK_DISTANCE_M, GroundGrid, SceneController, load_calibration, sample_ground_positions
 
 DRONE, CAM = "", "0"            # ComputerVision mode: the default camera rig
 SCENARIOS = ("clear", "forest", "smoke", "night", "fire")
@@ -71,82 +71,172 @@ def victim_colour(c, victim, seg_id):
     return None if col == background else col           # a stale frame yields the background colour
 
 
+def victim_px(seg, col):
+    return int(np.all(np.abs(seg.astype(int) - np.asarray(col)) <= 3, axis=2).sum())
+
+
+def move(c, grid, name, x, y, yaw):
+    c.simSetObjectPose(name, airsim.Pose(airsim.Vector3r(x, y, grid.z_at(x, y) or 0.0),
+                                         airsim.to_quaternion(0, 0, yaw)), True)
+
+
+MIN_FREE_RAM_GB = 2.0
+
+
+def wait_for_ram(limit_s=3600.0):
+    """Pause while Windows is short of RAM: a swapped-out game returns stale images (2026-11-22:
+    free RAM 0.4 GB, scenes 5-10x slower, frames discarded)."""
+    import ctypes
+
+    class Mem(ctypes.Structure):
+        _fields_ = [("n", ctypes.c_ulong), ("load", ctypes.c_ulong)] + [
+            (k, ctypes.c_ulonglong) for k in ("total", "free", "tp", "ap", "tv", "av", "ext")]
+
+    t0 = time.time()
+    while True:
+        m = Mem()
+        m.n = ctypes.sizeof(Mem)
+        ctypes.windll.kernel32.GlobalMemoryStatusEx(ctypes.byref(m))
+        free = m.free / 2 ** 30
+        if free >= MIN_FREE_RAM_GB:
+            return
+        if time.time() - t0 > limit_s:
+            raise SystemExit(f"free RAM stayed below {MIN_FREE_RAM_GB} GB ({free:.1f} GB); stopped before bad frames")
+        time.sleep(15)
+
+
+def settled(c, tries=8):
+    """A capture accepted only when two consecutive segmentation images agree (up to the idle
+    animation: < 0.05 % of pixels). Guards against stale frames; it cannot prove freshness."""
+    grab(c)                                    # discard: captures can be stale after a change
+    prev = grab(c)
+    for _ in range(tries):
+        cur = grab(c)
+        if np.any(prev[1] != cur[1], axis=2).mean() < 5e-4:
+            return cur
+        prev = cur
+        time.sleep(0.3)
+    raise RuntimeError("segmentation did not settle: the game is too slow to trust its images")
+
+
+def unblocked_px(c, grid, col, trees):
+    """Victim pixels from the current pose with the scenario's pool trees parked (then restored)."""
+    for t in trees:
+        move(c, grid, t["actor"], PARK_DISTANCE_M, -PARK_DISTANCE_M, 0.0)
+    time.sleep(0.3)
+    px = victim_px(settled(c)[1], col)
+    for t in trees:
+        move(c, grid, t["actor"], t["x"], t["y"], t["yaw"])
+    time.sleep(0.3)
+    return px
+
+
+def aim(c, x, y, z, yaw, pitch):
+    c.simSetVehiclePose(airsim.Pose(airsim.Vector3r(x, y, z), airsim.to_quaternion(0, 0, yaw)), True, DRONE)
+    c.simSetCameraPose(CAM, airsim.Pose(airsim.Vector3r(0, 0, 0), airsim.to_quaternion(pitch, 0, 0)),
+                       vehicle_name=DRONE)
+    time.sleep(0.5)
+
+
+def build_occlusion(c, grid, info, col, spec, vx, vy, gz, alt, rng, max_tries=20):
+    """Re-place the canopy tree until the MEASURED straight-down occlusion (the definition in
+    scenarios.yaml) is in the scenario's range. Returns (measured, tries, in_range)."""
+    lo, hi = (float(v) for v in spec["victim_occlusion"])
+    aim(c, vx, vy, gz - alt, 0.0, -math.pi / 2)
+    base = unblocked_px(c, grid, col, info["trees"])
+    if base < 20:
+        return None, 0, False
+    canopy = [t for t in info["trees"] if t["canopy"]]
+    occ = None
+    for n in range(1, max_tries + 1):
+        occ = 1.0 - victim_px(settled(c)[1], col) / base
+        ok = lo - 0.02 <= occ <= hi + 0.02
+        if ok or not canopy:
+            return occ, n, ok
+        t = canopy[0]
+        off, a = rng.uniform(0.0, 9.0), rng.uniform(0, 2 * math.pi)
+        t.update(x=vx + off * math.cos(a), y=vy + off * math.sin(a), yaw=float(rng.uniform(-math.pi, math.pi)))
+        move(c, grid, t["actor"], t["x"], t["y"], t["yaw"])
+        time.sleep(0.3)
+    return occ, max_tries, False
+
+
 def main():
     ap = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     ap.add_argument("--scenarios", nargs="+", default=list(SCENARIOS), choices=SCENARIOS)
-    ap.add_argument("--episodes", type=int, default=16)
-    ap.add_argument("--distances", type=float, nargs="+", default=[0, 5, 10, 15, 20, 25, 30, 35, 40, 45, 50, 55, 60])
+    ap.add_argument("--episodes", type=int, default=48, help="independent scenes per scenario")
+    ap.add_argument("--distances", type=float, nargs="+", default=[0, 10, 20, 30, 40, 50, 60])
     ap.add_argument("--alt", type=float, default=25.0)
     ap.add_argument("--seed", type=int, default=2026)
     ap.add_argument("--out", type=Path, default=paths.output_root() / "vision" / "scenarios")
     args = ap.parse_args()
-
     c = connect()
     if json.loads(c.getSettingsString()).get("SimMode") != "ComputerVision":
         raise SystemExit("start the build with unreal/settings/settings_capture_cv.json (ComputerVision mode)")
-    grid = GroundGrid.load()
+    grid, cal, specs = GroundGrid.load(), load_calibration(), load_specs()
     scene = SceneController(c, grid)
-
-    cal = load_calibration()
-    specs = load_specs()
     for name in args.scenarios:
-        rng = np.random.default_rng(args.seed)
-        # with trees in the scene, fly above the measured tree tops (else the crown fills the view)
-        trees = specs[name].get("tree_cover", "none") != "none"
-        alt = max(args.alt, float(cal["forest_capture_altitude_m"])) if trees else args.alt
+        spec = specs[name]
+        if float(spec["visibility_m"]) < 2000.0:
+            raise SystemExit(f"{name}: no valid fog calibration (see unreal/SETUP.md section 11)")
+        rng = np.random.default_rng([args.seed, SCENARIOS.index(name)])   # own seed per scenario
+        has_trees = spec.get("tree_cover", "none") != "none"
+        alt = max(args.alt, float(cal["forest_capture_altitude_m"])) if has_trees else args.alt
         folder = args.out / name
         folder.mkdir(parents=True, exist_ok=True)
-        colours, rows, t0 = {}, [], time.time()
+        rows, scenes, col, t0 = [], [], None, time.time()
         for ep in range(args.episodes):
+            wait_for_ram()
             (vx, vy), = sample_ground_positions(grid, 1, (20.0, 120.0), rng)
             info = scene.apply_scenario(name, rng, victims=[(vx, vy)])
-            v = info["victims"][0]
-            gz = grid.z_at(vx, vy) or 0.0
-            if v["seg_id"] not in colours:
-                c.simSetVehiclePose(airsim.Pose(airsim.Vector3r(vx, vy, gz - alt), airsim.to_quaternion(0, 0, 0)),
-                                    True, DRONE)
-                c.simSetCameraPose(CAM, airsim.Pose(airsim.Vector3r(0, 0, 0), airsim.to_quaternion(-math.pi / 2, 0, 0)),
-                                   vehicle_name=DRONE)
-                time.sleep(0.8)
+            v, gz, trees = info["victims"][0], grid.z_at(vx, vy) or 0.0, info["trees"]
+            if col is None:                    # palette colour of this ID, straight down, trees parked
+                for t in trees:
+                    move(c, grid, t["actor"], PARK_DISTANCE_M, -PARK_DISTANCE_M, 0.0)
+                aim(c, vx, vy, gz - args.alt, 0.0, -math.pi / 2)
                 col = victim_colour(c, v["actor"], v["seg_id"])
-                if col is not None:
-                    colours[v["seg_id"]] = col
+                if col is None:
+                    raise SystemExit("could not measure the victim's segmentation colour")
+                for t in trees:
+                    move(c, grid, t["actor"], t["x"], t["y"], t["yaw"])
+            occ_down, tries, ok = build_occlusion(c, grid, info, col, spec, vx, vy, gz, alt, rng)
+            scenes.append({"episode": ep, "victim": [vx, vy], "pose": v["pose"],
+                           "occlusion_down_measured": occ_down, "tries": tries, "in_range": ok})
             for d in args.distances:
                 b = rng.uniform(0, 2 * math.pi)
-                dx, dy = vx - d * math.cos(b), vy - d * math.sin(b)
-                yaw = math.atan2(vy - dy, vx - dx)
-                pitch = -math.atan2(alt, max(d, 1e-3))               # aim the camera at the victim
-                c.simSetVehiclePose(airsim.Pose(airsim.Vector3r(dx, dy, gz - alt),
-                                                airsim.to_quaternion(0, 0, yaw)), True, DRONE)
-                c.simSetCameraPose(CAM, airsim.Pose(airsim.Vector3r(0, 0, 0), airsim.to_quaternion(pitch, 0, 0)),
-                                   vehicle_name=DRONE)
-                time.sleep(0.5)
-                grab(c)                                            # discard: first frame after a move can be stale
-                img, seg, ir = grab(c)
-                p = c.simGetVehiclePose(DRONE).position          # actual pose (teleport + hover drift)
-                dx, dy, d_true = p.x_val, p.y_val, math.hypot(vx - p.x_val, vy - p.y_val)
+                px, py = vx - d * math.cos(b), vy - d * math.sin(b)
+                aim(c, px, py, gz - alt, math.atan2(vy - py, vx - px), -math.atan2(alt, max(d, 1e-3)))
+                img, seg, ir = settled(c)
+                p = c.simGetVehiclePose(DRONE).position
+                d_true = math.hypot(vx - p.x_val, vy - p.y_val)
+                n_vis = victim_px(seg, col)
+                n_free = unblocked_px(c, grid, col, trees) if trees else n_vis
+                occ = float(np.clip(1.0 - n_vis / n_free, 0.0, 1.0)) if n_free >= 10 else None
+                hot = min((math.hypot(h["x"] - p.x_val, h["y"] - p.y_val) for h in info["hot_spots"]), default=None)
                 stem = f"{name}_e{ep:02d}_d{int(d):02d}"
-                hot_d = min((math.hypot(h["x"] - dx, h["y"] - dy) for h in info["hot_spots"]), default=None)
-                meta = {"scenario": name, "episode": ep, "distance_m": round(d_true, 2), "distance_target_m": d,
-                        "altitude_m": round(gz - p.z_val, 2),
-                        "camera_pitch_deg": math.degrees(pitch), "victim_pose": v["pose"],
-                        "occlusion": v["occlusion_target"], "victim_seg_id": v["seg_id"],
-                        "hotspot_distance_m": hot_d, "fog_density": info["fog_density"],
-                        "id_color_map": {str(v["seg_id"]): colours.get(v["seg_id"])} if v["seg_id"] in colours else {}}
-                save_sample(folder, stem, img, seg, ir, meta)
-                rows.append({"frame": stem, "distance_m": round(d_true, 2), "occlusion": v["occlusion_target"],
-                             "hotspot_distance_m": "" if hot_d is None else round(hot_d, 2)})
-            print(f"  {name} episode {ep + 1}/{args.episodes}: {len(rows)} frames, {time.time() - t0:.0f}s")
-        save_id_color_map(folder, colours)
+                save_sample(folder, stem, img, seg, ir, {
+                    "scenario": name, "episode": ep, "distance_m": round(d_true, 2), "distance_target_m": d,
+                    "altitude_m": round(gz - p.z_val, 2), "victim_pose": v["pose"], "victim_seg_id": v["seg_id"],
+                    "victim_px": n_vis, "victim_px_without_pool_trees": n_free, "occlusion_measured": occ,
+                    "occlusion_down_measured": occ_down, "hotspot_distance_m": hot,
+                    "id_color_map": {str(v["seg_id"]): col}})
+                rows.append({"frame": stem, "scene": ep, "distance_m": round(d_true, 2),
+                             "occlusion": "" if occ is None else round(occ, 4),
+                             "hotspot_distance_m": "" if hot is None else round(hot, 2),
+                             "victim_px": n_vis, "victim_px_unblocked": n_free})
+            shown = "n/a" if occ_down is None else round(occ_down, 2)
+            print(f"  {name} scene {ep + 1}/{args.episodes}: down-occlusion {shown} "
+                  f"({tries} tries, in range {ok}), {time.time() - t0:.0f}s")
+        save_id_color_map(folder, {v["seg_id"]: col})
         with open(folder / "frames.csv", "w", newline="") as f:
-            w = csv.DictWriter(f, fieldnames=["frame", "distance_m", "occlusion", "hotspot_distance_m"])
+            w = csv.DictWriter(f, fieldnames=list(rows[0]))
             w.writeheader()
             w.writerows(rows)
-        (folder / "capture_info.json").write_text(json.dumps(
-            {"scenario": name, "episodes": args.episodes, "distances_m": args.distances, "altitude_m": alt,
-             "seed": args.seed, "frames": len(rows), "victim_colours": colours}, indent=2))
+        (folder / "capture_info.json").write_text(json.dumps({
+            "scenario": name, "seed": [args.seed, SCENARIOS.index(name)], "scenes": scenes,
+            "distances_m": args.distances, "altitude_m": alt, "frames": len(rows),
+            "occlusion": "measured per frame (paired, pool trees parked)"}, indent=2))
         print(f"{name}: {len(rows)} frames -> {folder}")
-    scene.set_fog(0.0)
 
 
 if __name__ == "__main__":
