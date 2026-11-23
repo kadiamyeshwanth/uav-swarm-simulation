@@ -30,8 +30,8 @@ Before the teacher arrives (10 min ahead): close Chrome and all heavy apps (need
 `E:\project\uav_swarm_simulation`. Keep the deck open on slide 16 and the videos as backup.
 
 1. Window 1: `powershell -File scripts\launch_demo.ps1 -Drones 5 -SkyFix` (wait ~16 s for the valley).
-2. Window 2: `venv_fresh\Scripts\python.exe scripts\run_demo_mission.py --once` (wait for "MISSION STARTED").
-3. Window 3: `venv_fresh\Scripts\python.exe -m swarmsar.ui.demo_dashboard --live --confirm-radius 10`.
+2. Window 2: `venv_fresh\Scripts\python.exe scripts\run_demo_mission.py --once --wait-enter` (wait for "MISSION STARTED"; the drones hover).
+3. Window 3: `venv_fresh\Scripts\python.exe -m swarmsar.ui.demo_dashboard --live --confirm-radius 10`. Check 5 drones and 3 red victims, then press Enter in window 2: the drones fly.
 4. Say while it runs: "Five drones fly a star sweep from the start area. When a drone hears a victim's voice, it calls the nearest
    free drones. A victim counts as found when a drone is within 10 metres."
 5. Show tabs in this order: **Live mission** (map, drones, victims found), **Drone cameras**, **FastEnv live** (our comparison
