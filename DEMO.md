@@ -36,6 +36,28 @@ in `E:\project\uav_swarm_simulation`. Start them in this order.
       again (step 2, then step 3).
    A mission that starts sets the sun back to 12 h.
 
+**Restart button.** Start the mission with `--once --wait-enter --restart-button` instead. After a mission ends it waits.
+Pressing the red **Restart mission** button (right end of the Scenario strip) and then **OK** stops the current mission, or
+the waiting script, and starts again. The dashboard clears its counts, trails and confirmations table and logs
+"Mission restarted (run N, seed 5): counts cleared". AirSim reset puts the drones back on the ground; they take off with the same seed, so the victims are where
+they were in run 1. They hover 2 s, then fly; no Enter is needed after a restart. The mission side is
+`swarmsar/demo_control.py` (a request file in `outputs/demo_control`). Without the dashboard button, the same request is:
+
+    venv_fresh\Scripts\python.exe -c "from swarmsar import demo_control as d; d.request_restart()"
+
+Rehearsed 23 Nov ~10:00 (seed 5, `-SkyFix`, button clicked in the real window, tried once each):
+
+| Step | Mission | Dashboard |
+|---|---|---|
+| Run 1, Restart pressed mid-mission | stopped at 2/3, 0 collisions | 2/3, then 0/3 with all victims red, trails and confirmations table empty |
+| Run 2 | 3/3, 0 collisions, 164 steps | 3/3; table lists only run 2's three confirmations |
+| Restart pressed while waiting after the end; run 3 | 3/3, 0 collisions, 198 steps | reset again, 3/3 |
+
+Seen: the event log shows "Collision: DroneN" lines just before "Mission restarted": the drones touch the ground in the reset,
+before the dashboard clears its count; the collision count after the restart is 0. A reset takes 10-20 s. Three quick clicks
+from my automation tool did not open the dialog; a slower press did. A normal mouse click is expected to work, but this
+was not tested by hand. After a mission ends, the dashboard's mission time keeps running.
+
 Stop: Ctrl+C in the mission window, close the dashboard, then close the game window.
 
 **Record a video (Windows Game Bar, installed; recording itself was NOT tested, check one short clip first):**
