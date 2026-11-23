@@ -68,6 +68,15 @@ def thermal_colour(im):
     return ImageOps.colorize(g, black="#06030c", mid="#c0392b", white="#fff4b8").convert("RGB")
 
 
+def _read_mission():
+    """Last mission record written by scripts/run_demo_mission.py, or None (never raises)."""
+    try:
+        from swarmsar.demo_control import read_mission
+        return read_mission()
+    except Exception:
+        return None
+
+
 def spawn_offsets(client) -> dict:
     """Per-vehicle spawn offsets (X, Y in metres) from AirSim's settings. In the packaged build
     simGetVehiclePose and getMultirotorState both give drone-local positions, so the offset is
@@ -264,6 +273,27 @@ class AirSimSource:
         self.fog_density, self.scene, self.cmds = fog_density, None, queue.Queue()
         self.cam_mode = "rgb"
         self.spawn = spawn_offsets(self.c)
+        self.mission_started = (_read_mission() or {}).get("started")   # restart handshake (swarmsar/demo_control.py)
+        self.reset_flag = False
+
+    def request_restart(self) -> None:
+        """Ask scripts/run_demo_mission.py to start the whole simulation again (file handshake; no RPC here)."""
+        from swarmsar.demo_control import request_restart
+        request_restart()
+
+    def _mission_restarted(self, m: dict) -> str:
+        """A new mission record appeared: clear this dashboard's own counts and take the new victim positions."""
+        self.mission_started = m.get("started")
+        self.v = [[float(x), float(y), False] for x, y in m.get("victims", [])]
+        self.conf, self.cells, self.coll = [], set(), 0
+        for n in self.names:   # re-baseline so contacts before this point are not counted
+            try:
+                self.coll_seen[n] = self.c.simGetCollisionInfo(vehicle_name=n).time_stamp
+            except Exception:
+                self.coll_seen[n] = 0
+        self.t0 = float(self.mission_started) if self.mission_started else time.time()
+        self.reset_flag = True
+        return f"Mission restarted (run {m.get('run', '?')}, seed {m.get('seed', '?')}): counts cleared"
 
     # Scenario control: the UI thread only queues a request; this poll thread owns the AirSim client
     # (not thread-safe) and applies it with the existing SceneController helpers. Look only: the mission
@@ -331,6 +361,9 @@ class AirSimSource:
                 ev.append(self._apply_scene(self.cmds.get_nowait()))
             except queue.Empty:
                 break
+        m = _read_mission()
+        if m and m.get("started") != self.mission_started:
+            ev.append(self._mission_restarted(m))
         for n in self.names:
             p = self.c.simGetVehiclePose(n).position
             ox, oy = self.spawn.get(n, (0.0, 0.0))
@@ -360,9 +393,10 @@ class AirSimSource:
         except Exception as e:  # a camera failure must not stop telemetry
             frames = {}
             ev.append(f"camera error: {type(e).__name__}")
+        reset, self.reset_flag = self.reset_flag, False
         return Snapshot(t=time.time() - self.t0, drones=drones, victims=[tuple(v) for v in self.v],
                         collisions=self.coll, coverage=min(cov, 100.0), events=ev,
-                        confirmations=list(self.conf), frames=frames)
+                        confirmations=list(self.conf), frames=frames, reset=reset)
 
 
 def _dpi_aware():
@@ -575,6 +609,13 @@ class Dashboard(tk.Tk):
                           command=lambda m=mode: self._scene(m))
             b.pack(side="left", padx=3, pady=6)
             self.scn_btns.append(b)
+        can_restart = live and hasattr(self.source, "request_restart")
+        self.restart_btn = tk.Button(bar, text="Restart mission", width=14, relief="flat", bg=RED, fg="#10141a",
+                                     font=(FONT, 10, "bold"), disabledforeground=FAINT, activebackground=BORDER,
+                                     state="normal" if can_restart else "disabled", command=self._restart_mission)
+        self.restart_btn.pack(side="right", padx=10, pady=6)
+        if not can_restart:
+            Tip(self.restart_btn, "Disabled in replay: restarting needs the live simulator and scripts/run_demo_mission.py.")
         if not live:
             Tip(bar, "Scenario buttons work only in LIVE AIRSIM mode (they set the sun and fog in the running "
                      "simulator). Disabled in replay.")
@@ -582,6 +623,17 @@ class Dashboard(tk.Tk):
                 Tip(b, "Disabled in replay: needs a connected simulator (--live).")
         tk.Label(bar, text="Visual mode only: detection/search performance not evaluated in night/fog",
                  bg=PANEL, fg=AMBER, font=(FONT, 9, "bold")).pack(side="left", padx=14)
+
+    def _restart_mission(self):
+        from tkinter import messagebox
+        if not messagebox.askokcancel("Restart mission", "Stop the current mission, reset the simulator and start "
+                                      "again with the first run's seed?"):
+            return
+        try:
+            self.source.request_restart()
+            self._log("Restart requested (the mission script resets the simulator and flies again)")
+        except Exception as e:  # never crash the dashboard
+            self._log(f"Restart request failed: {type(e).__name__}: {e}")
 
     def _scene(self, mode):
         self.source.request_scene(mode)
@@ -683,6 +735,10 @@ class Dashboard(tk.Tk):
         self.after(250, self._tick)
 
     def _update(self, s):
+        if s.get("reset"):   # the mission restarted: drop the old trails and trends
+            self.trails.clear()
+            for k in self.hist:
+                self.hist[k].clear()
         self.latest = s
         d = s["drones"]
         mins, secs = divmod(int(s["t"]), 60)

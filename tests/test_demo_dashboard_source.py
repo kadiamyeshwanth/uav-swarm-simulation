@@ -2,6 +2,8 @@
 import json
 import math
 import queue
+
+import pytest
 from types import SimpleNamespace as NS
 
 from swarmsar.ui import demo_dashboard as dd
@@ -41,7 +43,13 @@ def make_source(local, victim, radius=1.0):
     s.fog_density, s.scene, s.cmds = 0.218, None, queue.Queue()
     s.spawn = dd.spawn_offsets(s.c)
     s.asim = NS()
+    s.mission_started, s.reset_flag = None, False
     return s
+
+
+@pytest.fixture(autouse=True)
+def no_mission_file(monkeypatch):
+    monkeypatch.setattr(dd, "_read_mission", lambda: None)   # never read a real outputs/demo_control file in tests
 
 
 def test_spawn_offsets_parsed_with_defaults():
@@ -120,3 +128,34 @@ def test_thermal_colour_keeps_size_and_is_not_blank():
     im.putpixel((5, 5), (200, 200, 200))
     out = dd.thermal_colour(im)
     assert out.size == (32, 24) and out.getpixel((5, 5)) != out.getpixel((0, 0))
+
+
+def test_new_mission_record_clears_counts_and_takes_new_victims(monkeypatch):
+    s = make_source({"Drone1": (0.0, 0.0), "Drone2": (50.0, 50.0), "Drone3": (80.0, 80.0)}, (0.0, 0.0), radius=1.0)
+    snap = s.poll()                       # no record yet: Drone1 confirms the victim at (0, 0)
+    assert snap["victims"][0][2] is True and s.conf and not snap["reset"]
+    s.coll = 3
+    rec = {"run": 2, "seed": 5, "started": 1000.0, "victims": [[10.0, 20.0], [30.0, 40.0]]}
+    monkeypatch.setattr(dd, "_read_mission", lambda: rec)
+    snap = s.poll()
+    assert snap["reset"] is True and s.mission_started == 1000.0
+    assert [v[:2] for v in snap["victims"]] == [(10.0, 20.0), (30.0, 40.0)] and not any(v[2] for v in snap["victims"])
+    assert s.conf == [] and snap["collisions"] == 0
+    assert any("Mission restarted (run 2" in e for e in snap["events"])
+    assert s.poll()["reset"] is False     # the same record again does nothing
+
+
+def test_unchanged_record_is_ignored(monkeypatch):
+    s = make_source({"Drone1": (50.0, 50.0), "Drone2": (60.0, 60.0), "Drone3": (80.0, 80.0)}, (0.0, 0.0))
+    s.mission_started = 5.0
+    monkeypatch.setattr(dd, "_read_mission", lambda: {"run": 1, "seed": 5, "started": 5.0, "victims": [[1.0, 1.0]]})
+    snap = s.poll()
+    assert snap["reset"] is False and snap["victims"][0][:2] == (0.0, 0.0)
+
+
+def test_restart_request_writes_the_handshake_file(tmp_path, monkeypatch):
+    from swarmsar import demo_control
+    monkeypatch.setattr(demo_control, "control_dir", lambda: tmp_path)
+    s = make_source({"Drone1": (0.0, 0.0)}, (0.0, 0.0))
+    s.request_restart()
+    assert (tmp_path / "restart.request").exists()
