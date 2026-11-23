@@ -24,6 +24,9 @@ def main():
     ap.add_argument("--sun", default="12", help="sun hour for the demo (empty string: the map's own light)")
     ap.add_argument("--steps", type=int, default=0, help="stop a mission after this many steps (0: the mission's own limit, 1500)")
     ap.add_argument("--once", action="store_true", help="fly one mission and stop")
+    ap.add_argument("--wait-enter", action="store_true",
+                    help="after MISSION STARTED, hover until Enter is pressed (start the dashboard first, "
+                         "so it sees every confirmation)")
     a = ap.parse_args()
     if a.sun:
         os.environ["SWARMSAR_DEMO_SUN"] = a.sun
@@ -38,6 +41,10 @@ def main():
         env.reset()
         print(f"MISSION STARTED (run {run}, seed {a.seed}), victims at "
               f"{[(round(x), round(y)) for x, y in env.victims]}", flush=True)
+        if a.wait_enter:
+            input("Drones hover. Start the dashboard, check it shows 5 drones and 3 red victims, "
+                  "then press Enter here to fly... ")
+            print("FLYING", flush=True)
         t, n, done = time.time(), 0, False
         while n < (a.steps or env.max_steps) and not done:
             _, _, dones, _ = env.step({d: np.zeros(3) for d in env.drone_ids})

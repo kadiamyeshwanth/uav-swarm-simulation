@@ -12,12 +12,21 @@ in `E:\project\uav_swarm_simulation`. Start them in this order.
 
 2. **Mission.** Wait until the window shows the valley, then (about 15 s to "MISSION STARTED"):
 
-       venv_fresh\Scripts\python.exe scripts\run_demo_mission.py --once
+       venv_fresh\Scripts\python.exe scripts\run_demo_mission.py --once --wait-enter
 
    `--once` matters: the mission otherwise restarts with new victims, and the dashboard keeps showing the old ones.
+   `--wait-enter` makes the drones hover after "MISSION STARTED" until you press Enter in this window.
 3. **Dashboard**, only after "MISSION STARTED" is printed (it reads victim positions once, at start):
 
        venv_fresh\Scripts\python.exe -m swarmsar.ui.demo_dashboard --live --confirm-radius 10
+
+   Check that it shows the 5 drones and 3 red victims, **then press Enter in the mission window**. The drones fly.
+
+   The dashboard's victim count is its own distance-rule count since it started; the mission log is the authoritative
+   result. Without the wait (23 Nov 04:05, seed 5) the dashboard said 2/3 while the mission rescued 3/3: the victim 24 m
+   from the start was confirmed before the dashboard was running. With the wait (23 Nov 09:39, seed 5, Enter pressed 20 s
+   after the dashboard was started; tried once): mission 3/3, 0 collisions, 266 steps; dashboard 3/3, all three confirmations in
+   its log.
 
 4. **Optional looks** (buttons at the bottom of "Live mission"; pictures in "Drone cameras"). Use this order:
    1. Show the normal flight with **RGB** first.
