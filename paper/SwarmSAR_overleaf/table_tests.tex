@@ -1,7 +1,7 @@
 \begin{table}[t]\centering\small
-\caption{Mean time to all rescued (s) for the tuned lawnmower and the two PPO policies. In brackets: Holm-adjusted Wilcoxon $p$ against the lawnmower (18 tests per setup).}\label{tab:tests}
+\caption{First implementation (legacy information model), FastEnv: mean horizon-penalized time to all rescued (s; unfinished = 300~s) for the tuned lawnmower and the two PPO policies, seeds 9000--9029. In brackets: Holm-adjusted Wilcoxon $p$ against the lawnmower. The Holm family of each setup has 18 tests (six methods $\times$ three swarm sizes); only the two PPO comparisons are shown. $N$ is the swarm size.}\label{tab:tests}
 \begin{tabular}{llrrr}\toprule
-Setup & $N$ & Lawnm. & GNN-PPO & MHA-PPO\\\midrule
+Setup & $N$ & Lawnmower & GNN-PPO & MHA-PPO\\\midrule
 Main & 3 & 40.6 & 57.9 ($<$0.001) & 51.3 (0.012)\\
 Main & 5 & 29.0 & 33.6 (0.120) & 33.0 (0.128)\\
 Main & 10 & 22.9 & 18.6 (0.012) & 18.7 (0.008)\\
