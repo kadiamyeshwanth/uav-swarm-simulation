@@ -32,7 +32,7 @@ def shoot(c, stem):
             for t in (airsim.ImageType.Scene, airsim.ImageType.Segmentation, airsim.ImageType.Infrared)]
     c.simGetImages(reqs, vehicle_name=VEH)            # discard stale captures
     time.sleep(0.2)
-    for r, tag in zip(c.simGetImages(reqs, vehicle_name=VEH), ("rgb", "seg", "ir")):
+    for r, tag in zip(c.simGetImages(reqs, vehicle_name=VEH), ("rgb", "seg", "ir"), strict=False):
         img = np.frombuffer(r.image_data_uint8, np.uint8).reshape(r.height, r.width, 3)
         cv2.imwrite(str(OUT / f"{stem}_{tag}.png"), img)
 

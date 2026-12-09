@@ -31,7 +31,7 @@ import numpy as np
 
 from swarmsar.sim.airsim_client import airsim, connect
 from swarmsar.sim.scene import (CALIBRATION_PATH, FOREST_CLEARANCE_M, PARK_DISTANCE_M, GroundGrid,
-                                SceneController, VICTIM_SEG_ID_BASE)
+                                SceneController)
 
 DRONE = ""                    # set in main(): the sim's first vehicle ("" in ComputerVision mode)
 SPOT = (12.0, 0.0)            # victim location (world NED, valley floor near the base)
@@ -202,7 +202,7 @@ def fit_fog(rows, max_rms=4.0, max_target_lum=150.0):
         if len(pts) < 3:
             continue
         d = np.array([p[0] for p in pts]); lum = np.array([p[1] for p in pts]); lum0 = np.array([l0[x] for x in d])
-        res = least_squares(lambda x: x[0] + (lum0 - x[0]) * np.exp(-x[1] * d) - lum, [100.0, 0.01],
+        res = least_squares(lambda x, lum0=lum0, d=d, lum=lum: x[0] + (lum0 - x[0]) * np.exp(-x[1] * d) - lum, [100.0, 0.01],
                             bounds=([0.0, 0.0], [255.0, 2.0]))
         linf, k = (float(v) for v in res.x)
         rms = float(math.sqrt(np.mean(res.fun ** 2)))
@@ -248,7 +248,7 @@ def main():
         cal = json.loads(args.out.read_text())
         cal["fog"] = fit_fog(cal["raw"]["fog"])
         args.out.write_text(json.dumps(cal, indent=2))
-        print("fog density -> visibility:", [(d, round(v, 1)) for d, v in zip(cal["fog"]["density"], cal["fog"]["visibility_m"])])
+        print("fog density -> visibility:", [(d, round(v, 1)) for d, v in zip(cal["fog"]["density"], cal["fog"]["visibility_m"], strict=False)])
         return
     global DRONE
     c = connect()
@@ -289,7 +289,7 @@ def main():
         cal.update(tree_height_m=tree_h, forest_capture_altitude_m=alt, tree_occlusion=tree_curve(rows, alt))
         args.out.write_text(json.dumps(cal, indent=2))
         print("tree offset -> occlusion:", list(zip(cal["tree_occlusion"]["offset_m"],
-                                                    [round(v, 2) for v in cal["tree_occlusion"]["occlusion"]])))
+                                                    [round(v, 2) for v in cal["tree_occlusion"]["occlusion"]], strict=False)))
         return
 
     print("IR brightness vs segmentation ID ...")
@@ -332,9 +332,9 @@ def main():
     }
     args.out.write_text(json.dumps(cal, indent=2))
     print(f"wrote {args.out}")
-    print("fog density -> visibility:", [(d, round(v, 1)) for d, v in zip(fog["density"], fog["visibility_m"])])
+    print("fog density -> visibility:", [(d, round(v, 1)) for d, v in zip(fog["density"], fog["visibility_m"], strict=False)])
     print("tree offset -> occlusion:", [(o, round(v, 2)) for o, v in zip(cal["tree_occlusion"]["offset_m"],
-                                                                        cal["tree_occlusion"]["occlusion"])])
+                                                                        cal["tree_occlusion"]["occlusion"], strict=False)])
     print("hot-spot seg id:", cal["hot_spot_seg_id"], "IR", round(hot["victim_ir"], 1),
           "| victim seg id base:", victim_base)
 

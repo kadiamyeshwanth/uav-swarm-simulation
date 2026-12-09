@@ -259,7 +259,7 @@ class SceneController:
         trees, used_trees = self._pool("ScenarioTree"), 0
         occ_lo, occ_hi = (float(v) for v in spec["victim_occlusion"])
         cover = spec.get("tree_cover", "none")
-        for k, ((vx, vy), actor) in enumerate(zip(victims, actors)):
+        for k, ((vx, vy), actor) in enumerate(zip(victims, actors, strict=False)):
             occ = float(rng.uniform(occ_lo, occ_hi)) if occ_hi > 0 else 0.0
             rec = {"actor": actor, "x": vx, "y": vy, "pose": actor.rsplit("_", 1)[-1],
                    "occlusion_target": occ, "seg_id": base + k}

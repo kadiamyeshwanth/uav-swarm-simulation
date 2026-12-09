@@ -46,7 +46,7 @@ import math  # noqa: E402
 import pytest  # noqa: E402
 
 from swarmsar.env.scenarios import load_specs  # noqa: E402
-from swarmsar.sim.scene import (VICTIM_SEG_ID_BASE, fog_density_for_visibility,  # noqa: E402
+from swarmsar.sim.scene import (fog_density_for_visibility,  # noqa: E402
                                 tree_offset_for_occlusion)
 
 CAL = {"fog": {"density": [0.05, 0.1, 0.2, 0.5], "visibility_m": [400.0, 150.0, 60.0, 20.0]},

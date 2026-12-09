@@ -66,11 +66,11 @@ def judge(rows, broken):
         broken.append(f"no-fog contrast drifted {c0:.3f} -> {c1:.3f}")
     if not c0 >= 0.2:
         broken.append(f"no-fog contrast {c0:.3f} < 0.2")
-    for a, b in zip(rows, rows[1:]):
+    for a, b in zip(rows, rows[1:], strict=False):
         if abs(a["sky"] - b["sky"]) <= AGREE and abs(a["target"] - b["target"]) <= AGREE:
             broken.append(f"{b['label']} is not different from {a['label']} (stale frame?)")
     res = {}
-    for r, ci in zip(rows[1:-1], c[1:-1]):
+    for r, ci in zip(rows[1:-1], c[1:-1], strict=False):
         target = TARGETS[r["label"]][1]
         measured = ci / c0 if c0 else float("nan")
         res[r["label"]] = {"density": r["density"], "target_R": target, "measured_R": measured,

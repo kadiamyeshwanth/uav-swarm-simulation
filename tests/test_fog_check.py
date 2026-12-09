@@ -13,7 +13,7 @@ def _rows(r_smoke, r_fire, sky=(200, 180, 190, 200), after=None):
     """Rows with clear contrast 0.5 and the requested contrast ratios."""
     c = [0.5, 0.5 * r_smoke, 0.5 * r_fire, 0.5 if after is None else after]
     labels = [("clear before", 0.0), ("smoke", 0.218), ("fire", 0.129), ("clear after", 0.0)]
-    return [{"label": n, "density": d, "sky": s, "target": s * (1 - ci)} for (n, d), s, ci in zip(labels, sky, c)]
+    return [{"label": n, "density": d, "sky": s, "target": s * (1 - ci)} for (n, d), s, ci in zip(labels, sky, c, strict=False)]
 
 
 def test_pass_and_fail_are_per_scenario():
