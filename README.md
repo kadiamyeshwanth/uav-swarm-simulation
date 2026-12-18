@@ -1,198 +1,190 @@
-# UAV Swarm Simulation — Cooperative Disaster Search & Rescue
+<div align="center">
 
-A research simulation of a five-drone swarm searching a disaster area for survivors. Each drone runs a simulated audio pipeline (GHDSS ego-noise suppression → MUSIC direction-of-arrival → voice activity detection, modelled on the HARK robot-audition chain). When a voice is "heard", the drone turns its camera gimbal toward the estimated bearing and attempts a visual confirmation. Confirmed rescues are logged as rescue packages (position + image + audio summary), nearby drones are re-routed to the site, and low-battery drones hand their patrol goal to a healthy neighbour. Navigation policies are graph-neural-network + PPO agents in which drones exchange information over a distance-based communication graph. The 3D environment runs on Microsoft AirSim / Unreal Engine; there is also a standalone browser-based 2D simulation and a Flask operator dashboard.
+# 🚁 SwarmSAR
 
-> **Status:** research / prototype code. Several parts are simulations or stubs rather than production components — see [Known limitations](#known-limitations) before relying on any of it.
+### A swarm of drones for disaster search and rescue
+**Audio-cued patrol · learned and scripted coordination · evaluated with controlled information flow**
+
+![Python](https://img.shields.io/badge/python-3.11-3776AB?logo=python&logoColor=white)
+![Unreal](https://img.shields.io/badge/Unreal_Engine-4.27-0E1128?logo=unrealengine&logoColor=white)
+![AirSim](https://img.shields.io/badge/Microsoft-AirSim-0078D4)
+![PyTorch](https://img.shields.io/badge/PPO-GNN_%7C_attention-EE4C2C?logo=pytorch&logoColor=white)
+![Tests](https://img.shields.io/badge/tests-pytest_%2B_ruff-2ea44f)
+![Results](https://img.shields.io/badge/results-honest_%2F_negative_for_PPO-orange)
+
+<img src="paper/figures/fig_unreal.jpg" width="49%" alt="Mountain valley in Unreal Engine"/> <img src="paper/figures/fig_dashboard.jpg" width="49%" alt="Mission control dashboard"/>
+
+<sub>Left: the Unreal / AirSim mountain valley. Right: the mission-control dashboard (replay mode, labelled on screen).</sub>
+
+</div>
 
 ---
 
-## Features
+## 💡 Why this project
 
-What the code actually contains:
+After an earthquake or a flood, the first hours decide who is found alive. One drone covers little ground. A **swarm** can split the
+area, hear a victim's call for help, send the nearest free drones, and confirm the find. SwarmSAR is a testbed for exactly this,
+built so that every number can be traced to a logged run.
 
-- **Multi-agent AirSim environment** (`envs/disaster_env.py`) — 5 drones (`Drone1`–`Drone5`), Gymnasium-style `reset()` / `step()`, 24-dim observation per drone (own position/velocity/battery/search state/DoA/3 lidar readings + 4 neighbour positions), 3-dim action `[vx, vy, yaw_rate] ∈ [-1, 1]`, curriculum over survivor distance, coverage map, battery drain, collision checks, swarm re-routing and battery delegation. Writes `dashboard/telemetry.json` every step.
-- **Simulated acoustic perception** (`audio/audio_module.py`) — a mathematical model of a 4-microphone array with GHDSS suppression, MUSIC DoA with SNR-dependent noise and band-energy VAD. It does not process real audio.
-- **Visual confirmation** (`vision/yolo_detector.py`) — reads real AirSim camera frames and can save JPEG evidence, but the detection confidence is a geometric model (how centred the target is), because the default Unreal map has no human models.
-- **Real YOLO wrapper + model registry** (`models/yolo_real.py`) — `YOLOv3Real` wraps Ultralytics YOLO (person class) with latency/FPS stats; `ModelManager` registers model files with versions, SHA-256 checksums and exported model cards.
-- **GNN / PPO models** (`models/`) — a unified GNN+PPO agent built on PyTorch Geometric (`unified_gnn_ppo_agent.py`, `gnn_swarm_modules.py`), a multi-head-attention GNN policy (`mha_gnn_policy.py`), and an RLlib custom model (`gnn_policy.py`, `rllib_gnn.py`). Graph construction lives in `utils/graph_builder.py`.
-- **Hardware abstraction layer** (`hardware/`) — an abstract `HardwareBackend`, a working `AirSimBackend`, and a `PixhawkBackend` **stub** (every method logs "not implemented" and `connect()` returns `False`).
-- **Config management** (`config/`) — YAML files for environment, hardware, models, audio and training, loaded into dataclasses by `ConfigManager`.
-- **Logging** (`logging_config.py`) — structured logging to `logs/` plus a JSONL `PerformanceLogger`.
-- **Operator dashboard** (`dashboard/`) — Flask server with `/api/telemetry`, `/api/metrics`, `/api/missions`, `/api/audio`, `/api/stats` and an evidence-image route, plus a **demo mode** that generates synthetic telemetry so the UI works without AirSim.
-- **3D mission-control launcher** (`simulation/3d_airsim/run_3d_demo.py`) — a Tkinter control window that drives the AirSim environment with the GNN-PPO agent.
-- **Standalone 2D browser simulation** (`simulation/2d_web/templates/simulation.html`) — a single self-contained HTML/JS page (generated by `gen_html.py`) with an analysis page (`analysis.html`).
-- **Deployment files** — `Dockerfile`, `docker-compose.yml`, `kubernetes/` manifests and `deploy.sh` (see limitations: these have not been verified end to end).
+> **The honest headline.** With every drone acting only on messages it actually received, our two learned policies (PPO with a
+> GNN or an attention encoder) are **slower than a well-tuned scripted lawnmower sweep**, and only 2 of 6 training runs learned in 1 M steps.
+> We report this as it is. The value of the project is the fair, leak-controlled evaluation, not a win for the learner.
 
-## Tech stack
+## 🧭 How a mission works
 
-- Python 3.9+ (developed on Windows)
-- Simulation: Microsoft AirSim (`airsim` Python client) + Unreal Engine (e.g. the AirSim *Blocks* environment)
-- RL / ML: PyTorch, PyTorch Geometric, Ray RLlib, Gymnasium, TensorBoard
-- Vision: Ultralytics YOLO, OpenCV, Pillow
-- Audio maths: NumPy, SciPy (librosa / soundfile are listed in requirements)
-- Dashboard: Flask (+ HTML/CSS/JS front end)
-- Ops: Docker, Docker Compose, Kubernetes
-
-## Project structure
-
-```
-uav-swarm-simulation/
-├── run_production.py          # Main CLI entry point (train / inference / benchmark)
-├── setup_production.py        # Downloads YOLO weights and registers them in checkpoints/
-├── logging_config.py          # Structured + performance logging
-├── requirements.txt
-├── Dockerfile, docker-compose.yml, deploy.sh
-│
-├── config/                    # environment / hardware / models / audio / training YAML,
-│                              # AirSim_settings.json, config_manager.py
-├── envs/                      # disaster_env.py (AirSim env), sensors.py, smooth_movement.py
-├── audio/                     # audio_module.py — simulated GHDSS + MUSIC + VAD
-├── vision/                    # yolo_detector.py — gimbal + simulated visual confirmation
-├── models/                    # GNN-PPO agents, MHA-GNN policy, RLlib model, YOLO wrapper
-├── utils/                     # graph_builder.py — swarm communication graphs
-├── hardware/                  # HardwareBackend interface, AirSim backend, Pixhawk stub
-├── training/                  # train.py (RLlib PPO), train_mha.py, train_gnn_swarm.py,
-│                              # train_gnn_mock.py, rllib_config.py
-├── scripts/                   # demo.py, run_simulation.py, analysis-page generators
-├── simulation/
-│   ├── 2d_web/                # standalone HTML sim, pygame GUI, Flask web server
-│   └── 3d_airsim/             # run_3d_demo.py — Tkinter mission control for AirSim
-├── dashboard/                 # Flask operator dashboard (server.py, demo_dashboard.py)
-├── kubernetes/                # deployment.yaml, configmap.yaml
-├── tests/                     # test_production.py + verification scripts
-└── docs/                      # setup guides, GNN docs, deployment notes, archive/
+```mermaid
+flowchart LR
+    A[🛫 Patrol<br/>learned policy or scripted sweep] --> B[🔊 Hear a cue<br/>simulated voice: bearing + range]
+    B --> C[📡 Call helpers<br/>up to 2 nearest free drones]
+    C --> D[🎯 Close in<br/>on the estimated position]
+    D --> E[✅ Confirm<br/>horizontal distance ≤ 10 m]
+    E --> A
+    S[(Scripted in the primary comparisons:<br/>help calls, collision recovery,<br/>battery hand-over)] -.-> C
 ```
 
-## Setup
+## 🏗️ System architecture
 
-```bash
-git clone https://github.com/kadiamyeshwanth/uav-swarm-simulation.git
-cd uav-swarm-simulation
-
-python -m venv venv
-# Windows (PowerShell): .\venv\Scripts\Activate.ps1
-# Linux / macOS:        source venv/bin/activate
-
-pip install -r requirements.txt
+```mermaid
+flowchart TB
+    subgraph FAST["⚡ FastEnv  (point-mass, fast)"]
+      F1[Training: MAPPO-style PPO<br/>GNN or attention encoder]
+      F2[Baselines: random · star sweep ·<br/>lawnmower · greedy]
+      F3[Evaluation: paired Wilcoxon + Holm,<br/>fixed seed blocks]
+    end
+    subgraph UNREAL["🏔️ Unreal 4.27 + AirSim  (realistic demo)"]
+      U1[5 drones, mannequin victims]
+      U2[Scripted star-sweep patrol]
+      U3[Day · Night · Fog visual modes]
+    end
+    subgraph UI["🖥️ Mission control (Python)"]
+      D1[Live map, trends, event log]
+      D2[Drone cameras, FastEnv live,<br/>Comparison, Final results]
+    end
+    FAST -- results tables and figures --> UI
+    UNREAL -- telemetry --> UI
+    FAST -. trained policies never run in Unreal yet .-> UNREAL
 ```
 
-`requirements.txt` pulls in heavy packages (PyTorch, PyTorch Geometric, Ray). For a GPU build of PyTorch, install it first from the PyTorch index, e.g. `pip install torch --index-url https://download.pytorch.org/whl/cu118`.
+| Layer | What it is | Status |
+|---|---|---|
+| **FastEnv** | Point-mass simulator. All training and all method comparisons. | ✅ done |
+| **Unreal + AirSim** | Realistic 3D mountain valley, 5 drones, mannequin victims, scripted patrol. | ✅ demo |
+| **Dashboard** | Live map, camera tab, FastEnv live tab, honest final-results tab, Restart button. | ✅ demo |
+| **Trained policy in Unreal** | PPO driving the AirSim drones. | ⏳ future work |
+| **Camera detection (YOLO) in the loop** | Replace the 10 m distance rule. | ⏳ future work |
 
-A few modules need packages that are **not** in `requirements.txt`: `pygame` and `matplotlib` (2D pygame GUI) and `flask-cors` (2D web server).
+## 📊 What we measured
 
-Optional — download YOLO weights (`yolov3`, `yolov8n`, `yolov8s`) and register them in `checkpoints/`:
+### Final test: drones act only on messages they received (seeds 11000–11029, evaluated once)
 
-```bash
-python setup_production.py
+<div align="center">
+<img src="results/received/learning_curves_all_runs.png" width="82%" alt="Learning curves of all six runs"/>
+
+<sub>Rescue success during training, every run shown. GNN seed 2 and MHA seed 3 reach full rescue; the other four stay near 0.4 or rise slowly.</sub>
+</div>
+
+| Main setup, 5 drones | Mean time to all rescued | Unfinished episodes |
+|---|---|---|
+| **Tuned lawnmower (scripted)** | **28.4 s** | 0 % |
+| GNN-PPO (mean of 3 runs) | 203 s | 26–67 % |
+| MHA-PPO (mean of 3 runs) | 201 s | 26–67 % |
+
+Both learned methods are significantly slower than the tuned lawnmower in all 18 tests (largest Holm-adjusted p ≈ 0.00016).
+Full tables: [`results/received/`](results/received/). Protocol: [`configs/RETRAIN_PROTOCOL.md`](configs/RETRAIN_PROTOCOL.md).
+
+### Earlier benchmark (information leaks present, seeds 9000–9029)
+
+<div align="center">
+<img src="results/figures/eval_fair_main.png" width="90%" alt="First benchmark, Main setup"/>
+</div>
+
+Lawnmower wins with 3 drones, no clear difference with 5, PPO wins with 10 (adjusted p = 0.012 / 0.008). We found the information
+leaks ourselves, fixed them, and re-ran: the final claim is the table above, **not** this one.
+
+## 🔬 What makes the evaluation fair
+
+| Rule | How |
+|---|---|
+| No peeking | Tuning seeds 5000–5029. Final seeds 11000–11029, used once. |
+| Fair baselines | Scripted baselines tuned on separate seeds, same speed, sensors and information limits. |
+| Controlled information | `info_model: received`: a drone acts only on messages it actually received. |
+| Honest statistics | Paired Wilcoxon signed-rank, Holm correction, training seeds averaged per run. |
+| Negative results stay in | Failed runs are plotted and reported, not dropped. |
+
+## 🎬 Run the live demo
+
+Close heavy apps first (aim for 4 GB free RAM), then use three PowerShell windows.
+
+```powershell
+powershell -File scripts\launch_demo.ps1 -Drones 5 -SkyFix
 ```
 
-For the 3D simulation you also need an AirSim/Unreal environment. `config/AirSim_settings.json` defines the five drones; copy it to your AirSim settings location (usually `Documents/AirSim/settings.json`) and start the environment (e.g. `Blocks.exe -windowed`) before running any AirSim script.
-
-## Running
-
-### Dashboard demo (no AirSim needed)
-
-```bash
-python dashboard/demo_dashboard.py
+```powershell
+venv_fresh\Scripts\python.exe scripts\run_demo_mission.py --once --wait-enter --restart-button
 ```
 
-Generates synthetic telemetry, starts the Flask server on <http://localhost:5000> and opens a browser tab. Only Flask is required. (On Windows, if output is redirected rather than shown in a console, set `PYTHONIOENCODING=utf-8` — the banner contains emoji.)
-
-### Live dashboard
-
-```bash
-python dashboard/server.py
+```powershell
+venv_fresh\Scripts\python.exe -m swarmsar.ui.demo_dashboard --live --confirm-radius 10
 ```
 
-Serves <http://localhost:5000> and reads `dashboard/telemetry.json`, which `DisasterEnv` writes each step while a simulation is running.
+Check the dashboard shows 5 drones and 3 red victims, then press **Enter** in the mission window. Details: [`DEMO.md`](DEMO.md).
+What to say and click for a presentation: [`PRESENTATION_GUIDE.md`](PRESENTATION_GUIDE.md).
 
-### 2D browser simulation
+## 🧪 Setup, tests and lint (Windows, Python 3.11)
 
-Open `simulation/2d_web/templates/simulation.html` directly in a browser — it is a single self-contained page with no backend. Regenerate it with `python simulation/2d_web/gen_html.py`.
-
-### 3D AirSim mission control
-
-With Unreal/AirSim in Play mode:
-
-```bash
-python simulation/3d_airsim/run_3d_demo.py
+```powershell
+python -m venv venv_fresh
+.\venv_fresh\Scripts\Activate.ps1
+pip install -r requirements-dev.txt
+pip install --no-build-isolation --no-deps airsim==1.8.1
+pip install --no-deps -e .
 ```
 
-### Production CLI
-
-```bash
-python run_production.py --mode train --episodes 10 --log-level INFO
-python run_production.py --mode benchmark
+```powershell
+python -m pytest -q
 ```
 
-Arguments: `--backend {airsim,pixhawk}`, `--mode {train,inference,benchmark}`, `--episodes N` (default 10), `--steps N` (default 100, inference), `--config FILE`, `--log-level`. Logs go to `logs/`.
-
-What this script currently does:
-- `train` mode steps `DisasterEnv` with **random actions** — it exercises the environment, dashboard telemetry and logging, but does not train the GNN-PPO policy.
-- The backend comes from `config/hardware.yaml` (`backend:`); the `--backend` flag is parsed but not used when creating the backend.
-- `inference` mode reads `self.backend`, which is never created, so it currently fails.
-
-### Training scripts
-
-- `training/train.py` — RLlib PPO with the GNN custom model on `DisasterEnv`
-- `training/train_mha.py` — MHA-GNN policy training
-- `training/train_gnn_swarm.py` — integration example for the unified GNN-PPO agent
-- `training/train_gnn_mock.py` — GNN-PPO on a mock environment
-
-Monitor with TensorBoard: `tensorboard --logdir logs/`.
-
-## Configuration
-
-All configuration is in `config/*.yaml`; the code reads no environment variables. Example:
-
-```yaml
-# config/hardware.yaml
-backend: airsim      # or "pixhawk" (stub)
-ip: 127.0.0.1
-port: 41451
-timeout_s: 5.0
-drone_ids: [Drone1, Drone2, Drone3, Drone4, Drone5]
+```powershell
+python -m ruff check swarmsar scripts tests
 ```
 
-`config/models.yaml` selects the YOLO model (`yolo_model`), device and confidence threshold plus GNN sizes; `training.yaml`, `environment.yaml` and `audio.yaml` hold the RL, environment and audio-pipeline parameters.
+AirSim settings: copy `unreal/settings/settings_5drones.json` to `%USERPROFILE%\Documents\AirSim\settings.json`.
+Outputs go to `outputs/`, or to the folder in `SWARMSAR_OUTPUT_DIR`. Unreal setup: [`unreal/SETUP.md`](unreal/SETUP.md).
 
-## Usage example
+## 🗂️ Repository map
 
-```python
-from models.yolo_real import ModelManager
-
-mm = ModelManager("checkpoints")
-mm.register_model(
-    model_type="yolov8s",
-    version="1.1.0",
-    file_path="yolov8s.pt",
-    description="YOLOv8 Small",
-    metrics={"fps": 67, "mAP": 0.67},
-)
-print(mm.list_models())
-mm.export_model_card("yolov8s", "1.1.0", "model_card.md")
+```
+swarmsar/
+  env/          FastEnv and DisasterEnv (mission logic, sensors, movement)
+  sim/          AirSim connection and coordinate frames
+  perception/   simulated audio and detector, YOLO wrapper (not wired in yet)
+  agents/       GNN-PPO and MHA-PPO
+  reporting/    rescue records, metrics logger
+  ui/           mission-control dashboard
+configs/        scenarios, evaluation and retraining protocols
+scripts/        training, evaluation, tables, figures, demo launchers
+results/        tables and figures (results/received = final test)
+paper/          IEEE conference paper (LaTeX) and Overleaf zip
+presentation/   slides and demo clips
+tests/          pytest suite (fake AirSim client, no Unreal needed)
+unreal/         AirSim settings and setup notes
 ```
 
-## Testing
+## ⚠️ Limits (read before citing)
 
-```bash
-python -m pytest tests/test_production.py -v
-```
+- The trained policies have **never run inside Unreal**. The Unreal demo uses the scripted star sweep.
+- A victim counts as found by a **10 m distance rule with a simulated detector**, not by a camera model.
+- Night and fog are **visual modes only**; no search results are claimed for them.
+- Three training runs per encoder are too few to say how often a run learns.
+- A demo mission can still miss a victim.
 
-Run from the repository root. In a check with only `numpy`, `pyyaml` and `flask` installed, 11 of 16 tests passed. Of the 5 failures, two need the `airsim` package, two look for config files/directories relative to `tests/` instead of the repo root (so they fail even with everything installed), and the logging test hit a file-permission error on Windows. The other files in `tests/` (`verify_phase1.py`, `verify_phase2.py`, `VERIFY_FIXES.py`, `TEST_FIXES.py`, `test_connection.py`) are standalone verification scripts, several of which need a running AirSim instance.
+## 🔭 Future work
 
-## Known limitations
+Longer training on a fresh pre-declared seed block · trained policy inside Unreal · YOLO camera detection in the live loop ·
+night, fog and forest evaluation · real aerial datasets.
 
-- **Missing `results/` package.** `envs/disaster_env.py` imports `results.rescue_package` and the training scripts import `results.metrics_logger`, but `results/` is in `.gitignore` and not in the repository. On a fresh clone, `run_production.py`, `run_3d_demo.py` and the `training/` scripts fail at import until those modules are restored.
-- **2D pygame/web scripts have stale paths.** `simulation/2d_web/train_2d_gnn_ppo.py` and `web_server.py` import `simulation.sim_2d_environment`, and `launcher.py` calls `simulation/train_2d_gnn_ppo.py`, but the files now live in `simulation/2d_web/` (not an importable package name). They need path fixes before they run. The standalone `simulation.html` is unaffected.
-- **Audio and visual detection are simulated.** The audio pipeline is a mathematical model, and visual confirmation in the environment uses a geometric confidence model rather than YOLO inference. Real YOLO inference exists only in `models/yolo_real.py`.
-- **Pixhawk backend is a stub** — there is no real-hardware flight path yet.
-- **Docker / Compose / Kubernetes are untested.** `docker-compose.yml` references an `airsim:latest` image that this repo does not build, and defines Prometheus, Grafana, Postgres and MLflow services that the Python code does not use.
-- Some scripts (e.g. `run_3d_demo.py`) contain hard-coded Windows paths from the author's machine.
-- `docs/` contains many historical notes (especially `docs/archive/`) that may describe earlier versions of the code.
+## 📄 Paper and credits
 
-## Acknowledgements
-
-Built on [AirSim](https://github.com/microsoft/AirSim), [Ultralytics YOLO](https://github.com/ultralytics/ultralytics), [Ray RLlib](https://docs.ray.io/en/latest/rllib/index.html) and [PyTorch Geometric](https://pytorch-geometric.readthedocs.io/). The acoustic pipeline follows Nakadai et al., *"HARK: Open-source Robot Audition Software"* (IROS 2010).
-
-No license file is included in this repository.
+Paper: [`paper/main.tex`](paper/main.tex) (upload `paper/SwarmSAR_overleaf.zip` to Overleaf). The mountain terrain uses the
+Landscapes Pack by DigitalTris Studio and the Open World Demo Collection, rendered with Unreal Engine (Epic Games) and AirSim.
+Working notes: [`PROJECT_PLAN.md`](PROJECT_PLAN.md) · [`PAPER_VS_CODE.md`](PAPER_VS_CODE.md).

@@ -1,73 +1,31 @@
-# ============================================================================
-# UAV SWARM SIMULATION - PRODUCTION DEPENDENCIES
-# ============================================================================
-# Python >= 3.9
+# SwarmSAR runtime dependencies (Python 3.11).
+# Versions are pinned to the environment the project is developed and tested in.
+#
+# PyTorch: this pins the CPU build. For the GPU build (needed from WP-3 on), install
+# torch/torchvision from the CUDA index first, e.g.
+#   pip install torch==2.11.0 torchvision==0.26.0 --index-url https://download.pytorch.org/whl/cu128
+#
+# AirSim's Python client needs msgpack-rpc-python, which only works with tornado 4.x.
+# Install airsim without its (outdated) dependency resolution:
+#   pip install -r requirements.txt
+#   pip install --no-build-isolation --no-deps airsim==1.8.1
 
-# Core Dependencies
-numpy>=1.24.0
-scipy>=1.10.0
-PyYAML>=6.0
+numpy==2.4.4
+scipy==1.17.1
+pandas==3.0.2
+matplotlib==3.10.8
+seaborn==0.13.2
+PyYAML==6.0.3
 
-# Simulation & Control
-airsim>=1.8.1
-gymnasium>=0.27.0
+torch==2.11.0
+torchvision==0.26.0
+torch-geometric==2.7.0
 
-# Deep Learning & Reinforcement Learning
-torch>=2.0.0
-torch-geometric>=2.3.0
-ray[rllib]>=2.5.0
-tensorboard>=2.13.0
+ultralytics==8.4.34
+opencv-python==4.13.0.92
 
-# Real-Time Detection (Production YOLOv3)
-ultralytics>=8.0.0  # YOLOv8 (successor to YOLOv3, faster & more accurate)
-opencv-python>=4.8.0
-Pillow>=10.0.0
+Flask==3.1.3
 
-# Audio Processing
-librosa>=0.10.0
-soundfile>=0.12.0
-scipy>=1.10.0
-
-# Spatial Math (for gimbal rotations)
-spatialmath-python>=0.13.0
-transforms3d>=0.4.1
-
-# Dashboard & Visualization
-flask>=2.3.0
-plotly>=5.15.0
-pandas>=2.0.0
-
-# Monitoring & Logging
-pydantic>=2.0.0
-prometheus-client>=0.17.0
-
-# Development & Testing
-pytest>=7.4.0
-pytest-cov>=4.1.0
-black>=23.0.0
-pylint>=2.17.0
-mypy>=1.4.0
-
-# Documentation
-sphinx>=6.0.0
-sphinx-rtd-theme>=1.3.0
-
-# Hardware Integration (Optional)
-# pymavlink>=2.4.0       # For Pixhawk/PX4
-# dronekit>=2.9.2        # DronleKit for MAVLink
-# mavsdk>=1.4.0          # Modern MAVSDK
-# paho-mqtt>=1.6.0       # MQTT for swarm comms
-# pynng>=0.4.0           # Scalable messaging
-
-# GPU Support (Optional)
-# torch-cuda               # CUDA 11.8+ support
-# jax[cuda12_cudnn]>=0.4.0 # JAX with GPU (alternative to torch)
-
-# ============================================================================
-# INSTALLATION GUIDE
-# ============================================================================
-# 1. Use Python 3.9+: python -m venv venv && source venv/bin/activate
-# 2. Install core: pip install -r requirements.txt
-# 3. For GPU: pip install torch torchvision torchaudio --index-url https://download.pytorch.org/whl/cu118
-# 4. For development: pip install -r requirements-dev.txt
-# 5. Verify: python -c "import ultralytics; print(ultralytics.__version__)"
+msgpack==1.1.2
+msgpack-rpc-python==0.4.1
+tornado==4.5.3

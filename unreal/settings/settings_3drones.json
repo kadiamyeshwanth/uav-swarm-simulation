@@ -1,0 +1,411 @@
+{
+  "SettingsVersion": 1.2,
+  "SimMode": "Multirotor",
+  "ClockSpeed": 1.0,
+  "ViewMode": "SpringArmChase",
+  "LocalHostIp": "127.0.0.1",
+  "RpcLibServerPort": 41451,
+  "SegmentationSettings": {
+    "InitMethod": "None",
+    "MeshNamingMethod": "OwnerName",
+    "OverrideExisting": true
+  },
+  "CameraDefaults": {
+    "CaptureSettings": [
+      {
+        "ImageType": 0,
+        "Width": 1280,
+        "Height": 720,
+        "FOV_Degrees": 90,
+        "AutoExposureSpeed": 100,
+        "MotionBlurAmount": 0
+      },
+      {
+        "ImageType": 5,
+        "Width": 1280,
+        "Height": 720,
+        "FOV_Degrees": 90
+      },
+      {
+        "ImageType": 7,
+        "Width": 1280,
+        "Height": 720,
+        "FOV_Degrees": 90
+      }
+    ]
+  },
+  "Vehicles": {
+    "Drone1": {
+      "VehicleType": "SimpleFlight",
+      "X": 0.0,
+      "Y": 0.0,
+      "Z": 0,
+      "Yaw": 0,
+      "DefaultVehicleState": "Armed",
+      "AutoCreate": true,
+      "EnableCollisions": true,
+      "AllowAPIAlways": true,
+      "Sensors": {
+        "Barometer": {
+          "SensorType": 1,
+          "Enabled": true
+        },
+        "ImuSensor1": {
+          "SensorType": 2,
+          "Enabled": true
+        },
+        "GpsSensor1": {
+          "SensorType": 3,
+          "Enabled": true
+        },
+        "Magnetometer": {
+          "SensorType": 4,
+          "Enabled": true
+        },
+        "Distance": {
+          "SensorType": 5,
+          "Enabled": true,
+          "MinDistance": 0.2,
+          "MaxDistance": 40,
+          "X": 0,
+          "Y": 0,
+          "Z": 0.1,
+          "Yaw": 0,
+          "Pitch": -90,
+          "Roll": 0,
+          "DrawDebugPoints": false
+        },
+        "LidarSensor1": {
+          "SensorType": 6,
+          "Enabled": true,
+          "NumberOfChannels": 16,
+          "Range": 40,
+          "RotationsPerSecond": 10,
+          "PointsPerSecond": 10000,
+          "X": 0,
+          "Y": 0,
+          "Z": -0.2,
+          "Yaw": 0,
+          "Pitch": 0,
+          "Roll": 0,
+          "VerticalFOVUpper": 15,
+          "VerticalFOVLower": -25,
+          "HorizontalFOVStart": 0,
+          "HorizontalFOVEnd": 359,
+          "DataFrame": "SensorLocalFrame",
+          "DrawDebugPoints": false
+        }
+      },
+      "Cameras": {
+        "0": {
+          "CaptureSettings": [
+            {
+              "ImageType": 0,
+              "Width": 1280,
+              "Height": 720,
+              "FOV_Degrees": 90,
+              "AutoExposureSpeed": 100,
+              "MotionBlurAmount": 0
+            },
+            {
+              "ImageType": 5,
+              "Width": 1280,
+              "Height": 720,
+              "FOV_Degrees": 90
+            },
+            {
+              "ImageType": 7,
+              "Width": 1280,
+              "Height": 720,
+              "FOV_Degrees": 90
+            }
+          ],
+          "X": 0.5,
+          "Y": 0.0,
+          "Z": 0.0,
+          "Pitch": 0.0,
+          "Roll": 0.0,
+          "Yaw": 0.0
+        },
+        "bottom_center": {
+          "CaptureSettings": [
+            {
+              "ImageType": 0,
+              "Width": 1280,
+              "Height": 720,
+              "FOV_Degrees": 90,
+              "AutoExposureSpeed": 100,
+              "MotionBlurAmount": 0
+            },
+            {
+              "ImageType": 5,
+              "Width": 1280,
+              "Height": 720,
+              "FOV_Degrees": 90
+            },
+            {
+              "ImageType": 7,
+              "Width": 1280,
+              "Height": 720,
+              "FOV_Degrees": 90
+            }
+          ],
+          "X": 0.0,
+          "Y": 0.0,
+          "Z": 0.1,
+          "Pitch": -90.0,
+          "Roll": 0.0,
+          "Yaw": 0.0
+        }
+      }
+    },
+    "Drone2": {
+      "VehicleType": "SimpleFlight",
+      "X": 0.0,
+      "Y": 3.0,
+      "Z": 0,
+      "Yaw": 0,
+      "DefaultVehicleState": "Armed",
+      "AutoCreate": true,
+      "EnableCollisions": true,
+      "AllowAPIAlways": true,
+      "Sensors": {
+        "Barometer": {
+          "SensorType": 1,
+          "Enabled": true
+        },
+        "ImuSensor1": {
+          "SensorType": 2,
+          "Enabled": true
+        },
+        "GpsSensor1": {
+          "SensorType": 3,
+          "Enabled": true
+        },
+        "Magnetometer": {
+          "SensorType": 4,
+          "Enabled": true
+        },
+        "Distance": {
+          "SensorType": 5,
+          "Enabled": true,
+          "MinDistance": 0.2,
+          "MaxDistance": 40,
+          "X": 0,
+          "Y": 0,
+          "Z": 0.1,
+          "Yaw": 0,
+          "Pitch": -90,
+          "Roll": 0,
+          "DrawDebugPoints": false
+        },
+        "LidarSensor1": {
+          "SensorType": 6,
+          "Enabled": true,
+          "NumberOfChannels": 16,
+          "Range": 40,
+          "RotationsPerSecond": 10,
+          "PointsPerSecond": 10000,
+          "X": 0,
+          "Y": 0,
+          "Z": -0.2,
+          "Yaw": 0,
+          "Pitch": 0,
+          "Roll": 0,
+          "VerticalFOVUpper": 15,
+          "VerticalFOVLower": -25,
+          "HorizontalFOVStart": 0,
+          "HorizontalFOVEnd": 359,
+          "DataFrame": "SensorLocalFrame",
+          "DrawDebugPoints": false
+        }
+      },
+      "Cameras": {
+        "0": {
+          "CaptureSettings": [
+            {
+              "ImageType": 0,
+              "Width": 1280,
+              "Height": 720,
+              "FOV_Degrees": 90,
+              "AutoExposureSpeed": 100,
+              "MotionBlurAmount": 0
+            },
+            {
+              "ImageType": 5,
+              "Width": 1280,
+              "Height": 720,
+              "FOV_Degrees": 90
+            },
+            {
+              "ImageType": 7,
+              "Width": 1280,
+              "Height": 720,
+              "FOV_Degrees": 90
+            }
+          ],
+          "X": 0.5,
+          "Y": 0.0,
+          "Z": 0.0,
+          "Pitch": 0.0,
+          "Roll": 0.0,
+          "Yaw": 0.0
+        },
+        "bottom_center": {
+          "CaptureSettings": [
+            {
+              "ImageType": 0,
+              "Width": 1280,
+              "Height": 720,
+              "FOV_Degrees": 90,
+              "AutoExposureSpeed": 100,
+              "MotionBlurAmount": 0
+            },
+            {
+              "ImageType": 5,
+              "Width": 1280,
+              "Height": 720,
+              "FOV_Degrees": 90
+            },
+            {
+              "ImageType": 7,
+              "Width": 1280,
+              "Height": 720,
+              "FOV_Degrees": 90
+            }
+          ],
+          "X": 0.0,
+          "Y": 0.0,
+          "Z": 0.1,
+          "Pitch": -90.0,
+          "Roll": 0.0,
+          "Yaw": 0.0
+        }
+      }
+    },
+    "Drone3": {
+      "VehicleType": "SimpleFlight",
+      "X": 3.0,
+      "Y": 0.0,
+      "Z": 0,
+      "Yaw": 0,
+      "DefaultVehicleState": "Armed",
+      "AutoCreate": true,
+      "EnableCollisions": true,
+      "AllowAPIAlways": true,
+      "Sensors": {
+        "Barometer": {
+          "SensorType": 1,
+          "Enabled": true
+        },
+        "ImuSensor1": {
+          "SensorType": 2,
+          "Enabled": true
+        },
+        "GpsSensor1": {
+          "SensorType": 3,
+          "Enabled": true
+        },
+        "Magnetometer": {
+          "SensorType": 4,
+          "Enabled": true
+        },
+        "Distance": {
+          "SensorType": 5,
+          "Enabled": true,
+          "MinDistance": 0.2,
+          "MaxDistance": 40,
+          "X": 0,
+          "Y": 0,
+          "Z": 0.1,
+          "Yaw": 0,
+          "Pitch": -90,
+          "Roll": 0,
+          "DrawDebugPoints": false
+        },
+        "LidarSensor1": {
+          "SensorType": 6,
+          "Enabled": true,
+          "NumberOfChannels": 16,
+          "Range": 40,
+          "RotationsPerSecond": 10,
+          "PointsPerSecond": 10000,
+          "X": 0,
+          "Y": 0,
+          "Z": -0.2,
+          "Yaw": 0,
+          "Pitch": 0,
+          "Roll": 0,
+          "VerticalFOVUpper": 15,
+          "VerticalFOVLower": -25,
+          "HorizontalFOVStart": 0,
+          "HorizontalFOVEnd": 359,
+          "DataFrame": "SensorLocalFrame",
+          "DrawDebugPoints": false
+        }
+      },
+      "Cameras": {
+        "0": {
+          "CaptureSettings": [
+            {
+              "ImageType": 0,
+              "Width": 1280,
+              "Height": 720,
+              "FOV_Degrees": 90,
+              "AutoExposureSpeed": 100,
+              "MotionBlurAmount": 0
+            },
+            {
+              "ImageType": 5,
+              "Width": 1280,
+              "Height": 720,
+              "FOV_Degrees": 90
+            },
+            {
+              "ImageType": 7,
+              "Width": 1280,
+              "Height": 720,
+              "FOV_Degrees": 90
+            }
+          ],
+          "X": 0.5,
+          "Y": 0.0,
+          "Z": 0.0,
+          "Pitch": 0.0,
+          "Roll": 0.0,
+          "Yaw": 0.0
+        },
+        "bottom_center": {
+          "CaptureSettings": [
+            {
+              "ImageType": 0,
+              "Width": 1280,
+              "Height": 720,
+              "FOV_Degrees": 90,
+              "AutoExposureSpeed": 100,
+              "MotionBlurAmount": 0
+            },
+            {
+              "ImageType": 5,
+              "Width": 1280,
+              "Height": 720,
+              "FOV_Degrees": 90
+            },
+            {
+              "ImageType": 7,
+              "Width": 1280,
+              "Height": 720,
+              "FOV_Degrees": 90
+            }
+          ],
+          "X": 0.0,
+          "Y": 0.0,
+          "Z": 0.1,
+          "Pitch": -90.0,
+          "Roll": 0.0,
+          "Yaw": 0.0
+        }
+      }
+    }
+  }
+}

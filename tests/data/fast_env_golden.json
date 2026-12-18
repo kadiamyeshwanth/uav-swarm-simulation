@@ -1,0 +1,163 @@
+{
+ "hard5_direct": {
+  "sha256": "d1083a9277d03ad9ded69acf7aeb42aa3c3e272744604b29b32ea794dc1ea1cd",
+  "steps": 400,
+  "metrics": {
+   "n_drones": 5,
+   "n_victims": 5,
+   "victims_rescued": 2,
+   "rescue_success_rate": 0.4,
+   "first_response_time_s": 2.1,
+   "time_to_all_rescued_s": 300.0,
+   "all_rescued_censored": 1,
+   "coverage_pct": 9.155555555555555,
+   "collisions": 4,
+   "collision_episode": 1,
+   "drone_steps": 2000,
+   "energy_wh": 24.46268109199248,
+   "delegation_events": 0,
+   "drones_lost": 0,
+   "sim_time_s": 80.0,
+   "steps": 400,
+   "localisation_error_m": 1.4025421940212688
+  }
+ },
+ "hard3_direct": {
+  "sha256": "ad8cdd7038bd43ca863b8702e8cb48e930fb2c46982b92d02bd9e2575933234b",
+  "steps": 400,
+  "metrics": {
+   "n_drones": 3,
+   "n_victims": 5,
+   "victims_rescued": 4,
+   "rescue_success_rate": 0.8,
+   "first_response_time_s": 1.100000000000001,
+   "time_to_all_rescued_s": 300.0,
+   "all_rescued_censored": 1,
+   "coverage_pct": 7.502222222222223,
+   "collisions": 2,
+   "collision_episode": 1,
+   "drone_steps": 1200,
+   "energy_wh": 14.781683419697654,
+   "delegation_events": 0,
+   "drones_lost": 0,
+   "sim_time_s": 80.0,
+   "steps": 400,
+   "localisation_error_m": 1.1628218298181812
+  }
+ },
+ "hard10_direct": {
+  "sha256": "af672098dac8a4691cd05060da10403fd2fab1fc5a9884306bdc65f9e2d568fe",
+  "steps": 400,
+  "metrics": {
+   "n_drones": 10,
+   "n_victims": 5,
+   "victims_rescued": 4,
+   "rescue_success_rate": 0.8,
+   "first_response_time_s": 0.9500000000000001,
+   "time_to_all_rescued_s": 300.0,
+   "all_rescued_censored": 1,
+   "coverage_pct": 17.42222222222222,
+   "collisions": 7,
+   "collision_episode": 1,
+   "drone_steps": 4000,
+   "energy_wh": 48.94787561726497,
+   "delegation_events": 0,
+   "drones_lost": 0,
+   "sim_time_s": 80.0,
+   "steps": 400,
+   "localisation_error_m": 0.7613948163550162
+  }
+ },
+ "hard5_nocomm": {
+  "sha256": "38c707eba23335d61f38cca41c9ba4b6629d702f6346d33ad2f9bc3cfc5f28a3",
+  "steps": 400,
+  "metrics": {
+   "n_drones": 5,
+   "n_victims": 5,
+   "victims_rescued": 3,
+   "rescue_success_rate": 0.6,
+   "first_response_time_s": 1.5333333333333332,
+   "time_to_all_rescued_s": 300.0,
+   "all_rescued_censored": 1,
+   "coverage_pct": 10.075555555555555,
+   "collisions": 2,
+   "collision_episode": 1,
+   "drone_steps": 2000,
+   "energy_wh": 24.411051242435757,
+   "delegation_events": 0,
+   "drones_lost": 0,
+   "sim_time_s": 80.0,
+   "steps": 400,
+   "localisation_error_m": 1.7186032160314177
+  }
+ },
+ "parity5_residual": {
+  "sha256": "4857800fc54e776dd6100bea0256bad5f51726d8f1d9dc01dcaa0fd7d59f0b21",
+  "steps": 58,
+  "metrics": {
+   "n_drones": 5,
+   "n_victims": 3,
+   "victims_rescued": 3,
+   "rescue_success_rate": 1.0,
+   "first_response_time_s": 2.866666666666667,
+   "time_to_all_rescued_s": 11.600000000000001,
+   "all_rescued_censored": 0,
+   "coverage_pct": 3.382222222222222,
+   "collisions": 0,
+   "collision_episode": 0,
+   "drone_steps": 290,
+   "energy_wh": 3.9777870513880034,
+   "delegation_events": 0,
+   "drones_lost": 0,
+   "sim_time_s": 11.600000000000001,
+   "steps": 58,
+   "localisation_error_m": 1.363536300950398
+  }
+ },
+ "lowbatt5": {
+  "sha256": "ca59e76b6c821ce4e94ab9646c4059ab0d56b4e7c2ba797c5db3e5646fbef429",
+  "steps": 400,
+  "metrics": {
+   "n_drones": 5,
+   "n_victims": 5,
+   "victims_rescued": 4,
+   "rescue_success_rate": 0.8,
+   "first_response_time_s": 1.750000000000001,
+   "time_to_all_rescued_s": 300.0,
+   "all_rescued_censored": 1,
+   "coverage_pct": 10.226666666666667,
+   "collisions": 0,
+   "collision_episode": 0,
+   "drone_steps": 2000,
+   "energy_wh": 24.02918208881947,
+   "delegation_events": 3,
+   "drones_lost": 0,
+   "sim_time_s": 80.0,
+   "steps": 400,
+   "localisation_error_m": 1.3958986955330992
+  }
+ },
+ "area5": {
+  "sha256": "102f984794823915d0499353e19cd68b65bb116526a7de75c1d3aa3119201903",
+  "steps": 400,
+  "metrics": {
+   "n_drones": 5,
+   "n_victims": 5,
+   "victims_rescued": 2,
+   "rescue_success_rate": 0.4,
+   "first_response_time_s": 1.7000000000000028,
+   "time_to_all_rescued_s": 300.0,
+   "all_rescued_censored": 1,
+   "coverage_pct": 9.395555555555555,
+   "collisions": 0,
+   "collision_episode": 0,
+   "drone_steps": 2000,
+   "energy_wh": 24.51187226367256,
+   "delegation_events": 0,
+   "drones_lost": 0,
+   "sim_time_s": 80.0,
+   "steps": 400,
+   "localisation_error_m": 1.5728384000926567
+  }
+ }
+}

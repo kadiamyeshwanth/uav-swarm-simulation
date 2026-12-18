@@ -1,5 +1,0 @@
-max_steps: 500
-grid_size: 50
-cell_size: 2.0
-wind_speed_ms: 0.0
-ambient_noise_db: 50.0

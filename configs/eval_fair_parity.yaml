@@ -1,0 +1,29 @@
+# FAIR comparison: baselines tuned on separate seeds (scripts/tune_baselines.py), same 15 m/s cap.
+# Parity scenario: the WP-0 DisasterEnv parameters (3 victims, 60 m acoustic radius, 20-120 m ring).
+# Scenario = the training scenario (configs/gnn_ppo.yaml); n_drones is overridden per job.
+env:
+  n_victims: 3
+  acoustic_radius: 60.0
+  victim_radius: [20.0, 120.0]
+  dt: 0.2
+  max_steps: 1500
+  obs_extras: true
+  comms: true
+  packet_loss: 0.1
+  end_on_all_rescued: true
+  energy: {hover_w: 180.0, speed_w_per_ms: 6.0, payload_w: 20.0, capacity_wh: 74.0, initial_soc: [0.35, 1.0]}
+  reward: {mode: paper, coverage: 0.5, speed2: 0.005, rescue: 200.0, collision: 100.0}
+n_drones: [3, 5, 10]
+episodes: 30
+seed_base: 9000   # fresh: never used for training, tuning (5000-5029) or earlier evaluation
+baseline_params: configs/baseline_params.yaml
+baseline_setup: parity
+out: outputs/eval/fair_parity
+methods:
+  - {name: random}
+  - {name: star_sweep}
+  - {name: lawnmower}
+  - {name: greedy}
+  - {name: gnn_ppo, checkpoints: "outputs/train/gnn_ppo_s*/final.pt"}
+  - {name: mha_ppo, checkpoints: "outputs/train/mha_ppo_s*/final.pt"}
+  - {name: gnn_ppo_nocomm, checkpoints: "outputs/train/gnn_ppo_nocomm_s*/final.pt", env: {comms: false}}

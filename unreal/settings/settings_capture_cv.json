@@ -1,0 +1,16 @@
+{
+  "SettingsVersion": 1.2,
+  "SimMode": "ComputerVision",
+  "ClockSpeed": 1.0,
+  "ViewMode": "NoDisplay",
+  "LocalHostIp": "127.0.0.1",
+  "RpcLibServerPort": 41451,
+  "SegmentationSettings": {"InitMethod": "None", "MeshNamingMethod": "OwnerName", "OverrideExisting": true},
+  "CameraDefaults": {
+    "CaptureSettings": [
+      {"ImageType": 0, "Width": 1280, "Height": 720, "FOV_Degrees": 90, "AutoExposureSpeed": 100, "MotionBlurAmount": 0},
+      {"ImageType": 5, "Width": 1280, "Height": 720, "FOV_Degrees": 90},
+      {"ImageType": 7, "Width": 1280, "Height": 720, "FOV_Degrees": 90}
+    ]
+  }
+}

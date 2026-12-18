@@ -1,0 +1,351 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>SwarmSAR Ground Control</title>
+<style>
+:root{
+  --bg:#0b0f14; --panel:#111821; --panel2:#0e141c; --line:#1f2a36; --line2:#2a3846;
+  --text:#d7e0ea; --dim:#7d8a99; --faint:#4d5a68;
+  --accent:#3fa7ff; --ok:#34c47c; --warn:#f2b632; --crit:#ff5a5f; --violet:#a78bfa; --cyan:#2dd4bf;
+  --mono:"JetBrains Mono","Cascadia Mono",Consolas,monospace;
+  --sans:"Inter","Segoe UI",system-ui,sans-serif;
+}
+*{box-sizing:border-box;margin:0;padding:0}
+html,body{height:100%;background:var(--bg);color:var(--text);font:13px/1.4 var(--sans)}
+body{display:grid;grid-template-rows:48px 1fr 190px;gap:8px;padding:8px;min-height:640px}
+.mono{font-family:var(--mono)}
+.dim{color:var(--dim)}
+/* ── top bar ───────────────────────── */
+header{display:flex;align-items:center;gap:20px;background:var(--panel);border:1px solid var(--line);border-radius:6px;padding:0 14px}
+.brand{display:flex;align-items:center;gap:10px;font-weight:600;letter-spacing:.04em}
+.brand svg{width:22px;height:22px}
+.brand small{font-weight:400;color:var(--dim);letter-spacing:0}
+.kpis{display:flex;gap:22px;margin-left:auto}
+.kpi{display:flex;flex-direction:column;align-items:flex-end}
+.kpi b{font:600 15px var(--mono)}
+.kpi span{font-size:10px;color:var(--dim);text-transform:uppercase;letter-spacing:.08em}
+.link{display:flex;align-items:center;gap:7px;padding:4px 10px;border:1px solid var(--line2);border-radius:4px;font:600 11px var(--mono);letter-spacing:.06em}
+.dot{width:8px;height:8px;border-radius:50%;background:var(--faint)}
+.link.live .dot{background:var(--ok);box-shadow:0 0 8px var(--ok)}
+.link.stale .dot{background:var(--warn)}
+.link.demo{border-color:var(--violet);color:var(--violet)} .link.demo .dot{background:var(--violet)}
+/* ── main grid ─────────────────────── */
+main{display:grid;grid-template-columns:1fr 360px;gap:8px;min-height:0}
+.panel{background:var(--panel);border:1px solid var(--line);border-radius:6px;display:flex;flex-direction:column;min-height:0}
+.ph{display:flex;align-items:center;gap:8px;padding:8px 12px;border-bottom:1px solid var(--line);font-size:11px;font-weight:600;color:var(--dim);text-transform:uppercase;letter-spacing:.09em}
+.ph .r{margin-left:auto;font-weight:400;text-transform:none;letter-spacing:0}
+.pb{padding:10px 12px;min-height:0}
+#mapWrap{position:relative;flex:1;min-height:0}
+#map{position:absolute;inset:0;width:100%;height:100%}
+.legend{position:absolute;left:12px;bottom:10px;display:flex;gap:14px;font-size:11px;color:var(--dim);background:rgba(11,15,20,.8);padding:6px 10px;border-radius:4px;border:1px solid var(--line)}
+.legend i{display:inline-block;width:10px;height:10px;margin-right:5px;vertical-align:-1px;border-radius:2px}
+.side{display:grid;grid-template-rows:auto 1fr auto;gap:8px;min-height:0}
+/* fleet */
+table{width:100%;border-collapse:collapse}
+th{font-size:10px;color:var(--faint);font-weight:600;text-align:left;padding:0 6px 6px;text-transform:uppercase;letter-spacing:.07em}
+td{padding:6px;border-top:1px solid var(--line);font-family:var(--mono);font-size:12px;white-space:nowrap}
+tr.sel td{background:#14202c}
+.tag{display:inline-block;padding:1px 6px;border-radius:3px;font:600 10px var(--mono);letter-spacing:.04em}
+.st-PATROL{background:#16314a;color:var(--accent)} .st-AUDIO_LOCK,.st-TRACK{background:#3a2f10;color:var(--warn)}
+.st-CONFIRM,.st-RESCUE{background:#123a28;color:var(--ok)} .st-SUPPORT{background:#2a2350;color:var(--violet)} .st-RTB,.st-RETURN{background:#3a1c1d;color:var(--crit)}
+.bat{display:flex;align-items:center;gap:6px}
+.bat .bar{width:42px;height:6px;background:var(--line);border-radius:3px;overflow:hidden}
+.bat .bar>div{height:100%}
+/* events */
+#log{overflow:auto;font:12px/1.5 var(--mono)}
+#log div{padding:3px 0;border-bottom:1px dashed #18222d;display:grid;grid-template-columns:62px 1fr;gap:8px}
+#log .t{color:var(--faint)}
+#log .ok{color:var(--ok)} #log .warn{color:var(--warn)} #log .crit{color:var(--crit)} #log .info{color:var(--accent)}
+/* sensors */
+.sens{display:grid;grid-template-columns:1fr 1fr;gap:8px}
+.stat{background:var(--panel2);border:1px solid var(--line);border-radius:4px;padding:8px 10px}
+.stat span{font-size:10px;color:var(--dim);text-transform:uppercase;letter-spacing:.07em}
+.stat b{display:block;font:600 18px var(--mono);margin-top:2px}
+/* bottom */
+footer{display:grid;grid-template-columns:1fr 1fr 1fr;gap:8px;min-height:0}
+footer canvas{width:100%;height:100%;display:block}
+footer .pb{flex:1;position:relative}
+footer .pb canvas{position:absolute;inset:6px 10px}
+.empty{position:absolute;inset:0;display:flex;align-items:center;justify-content:center;color:var(--faint);font-size:12px}
+@media (max-width:1100px){main{grid-template-columns:1fr}body{grid-template-rows:auto auto auto}.side{grid-template-rows:auto 260px auto}#mapWrap{height:420px}footer{grid-template-columns:1fr;height:auto}footer .panel{height:180px}.kpis{gap:12px}}
+</style>
+</head>
+<body>
+<header>
+  <div class="brand">
+    <svg viewBox="0 0 24 24" fill="none" stroke="#3fa7ff" stroke-width="1.6"><circle cx="12" cy="12" r="2.2"/><circle cx="5" cy="5" r="2.4"/><circle cx="19" cy="5" r="2.4"/><circle cx="5" cy="19" r="2.4"/><circle cx="19" cy="19" r="2.4"/><path d="M7 7l3.4 3.4M17 7l-3.4 3.4M7 17l3.4-3.4M17 17l-3.4-3.4"/></svg>
+    SWARMSAR GROUND CONTROL <small>Multi-UAV Search &amp; Rescue</small>
+  </div>
+  <div id="link" class="link"><span class="dot"></span><span id="linkTxt">NO LINK</span></div>
+  <div class="kpis">
+    <div class="kpi"><b id="kEp">–</b><span>Episode</span></div>
+    <div class="kpi"><b id="kStep">–</b><span>Step</span></div>
+    <div class="kpi"><b id="kCov">–</b><span>Coverage</span></div>
+    <div class="kpi"><b id="kRes">–</b><span>Rescued</span></div>
+    <div class="kpi"><b id="kBat">–</b><span>Fleet battery</span></div>
+    <div class="kpi"><b id="kClock" class="mono">--:--:--</b><span>UTC</span></div>
+  </div>
+</header>
+
+<main>
+  <section class="panel">
+    <div class="ph">Tactical map <span class="r mono" id="mapInfo">world NED · m</span></div>
+    <div id="mapWrap">
+      <canvas id="map"></canvas>
+      <div class="legend">
+        <span><i style="background:var(--accent)"></i>UAV</span>
+        <span><i style="background:var(--warn)"></i>Audio bearing</span>
+        <span><i style="background:var(--crit)"></i>Victim</span>
+        <span><i style="background:var(--ok)"></i>Rescued</span>
+        <span><i style="background:#1c3a52"></i>Covered</span>
+        <span><i style="background:var(--violet)"></i>Comms link</span>
+      </div>
+    </div>
+  </section>
+
+  <aside class="side">
+    <section class="panel">
+      <div class="ph">Fleet <span class="r" id="fleetN"></span></div>
+      <div class="pb"><table><thead><tr><th>UAV</th><th>State</th><th>Battery</th><th>Alt</th><th>DoA</th></tr></thead><tbody id="fleet"></tbody></table></div>
+    </section>
+    <section class="panel">
+      <div class="ph">Event log <span class="r" id="logN">0</span></div>
+      <div class="pb" id="log"></div>
+    </section>
+    <section class="panel">
+      <div class="ph">Sensors &amp; detection</div>
+      <div class="pb sens">
+        <div class="stat"><span>Audio SNR</span><b id="sSnr">–</b></div>
+        <div class="stat"><span>Audio locks</span><b id="sLocks">–</b></div>
+        <div class="stat"><span>Mean YOLO conf.</span><b id="sYolo">–</b></div>
+        <div class="stat"><span>Delegations</span><b id="sDel">–</b></div>
+      </div>
+    </section>
+  </aside>
+</main>
+
+<footer>
+  <section class="panel"><div class="ph">Coverage over time <span class="r mono" id="cCov"></span></div><div class="pb"><canvas id="chCov"></canvas></div></section>
+  <section class="panel"><div class="ph">Battery by UAV</div><div class="pb"><canvas id="chBat"></canvas></div></section>
+  <section class="panel"><div class="ph">Training reward <span class="r mono" id="cRw"></span></div><div class="pb"><canvas id="chRw"></canvas><div class="empty" id="rwEmpty">No training log yet</div></div></section>
+</footer>
+
+<script>
+"use strict";
+const DEMO = new URLSearchParams(location.search).has("demo");
+const COLORS = ["#3fa7ff","#2dd4bf","#f2b632","#a78bfa","#ff7ab6","#7dd3fc","#fb923c","#a3e635","#f472b6","#94a3b8"];
+const $ = id => document.getElementById(id);
+const S = {tel:null, last:0, prev:null, trails:{}, cov:[], sel:null, events:[], covGrid:new Set()};
+
+/* ── demo data (clearly labelled; only with ?demo=1) ───────────────────── */
+const demo = (() => {
+  let step = 0; const N = 5, victims = [[60,-40],[-70,55],[95,80]], rescued = new Set();
+  const st = Array.from({length:N}, (_, i) => ({x:i*3, y:0, b:100, s:"PATROL", a:0}));
+  return () => {
+    step++;
+    st.forEach((d, i) => {
+      const t = step/40 + i*1.25, r = 25 + (step*0.6) % 110;
+      const tx = Math.cos(t)*r, ty = Math.sin(t)*r;
+      d.x += (tx-d.x)*0.08; d.y += (ty-d.y)*0.08; d.b = Math.max(5, d.b-0.035-0.01*i);
+      let best = null, bd = 1e9;
+      victims.forEach((v, k) => { if (rescued.has(k)) return; const dd = Math.hypot(v[0]-d.x, v[1]-d.y); if (dd < bd) { bd = dd; best = k; } });
+      d.s = best !== null && bd < 25 ? "CONFIRM" : best !== null && bd < 60 ? "AUDIO_LOCK" : "PATROL";
+      if (best !== null) d.a = Math.atan2(victims[best][1]-d.y, victims[best][0]-d.x)*180/Math.PI;
+      if (best !== null && bd < 6) rescued.add(best);
+    });
+    return {
+      episode: 1, step, max_steps: 1500, coverage_pct: Math.min(100, step*0.09).toFixed(1)*1,
+      victims: victims.map((v, k) => ({xy:v, rescued:rescued.has(k)})),
+      drones: Object.fromEntries(st.map((d, i) => ["Drone"+(i+1), {pos:[d.x, d.y, -30], battery:d.b, state:d.s, doa_deg:d.a, delegated:false}])),
+      audio: {snr_db: 8 + 4*Math.sin(step/30)},
+      rescue_stats: {mean_confidence: 0.81},
+      gnn_debug: {audio_locks: st.map((d, i) => d.s !== "PATROL" ? "Drone"+(i+1) : null).filter(Boolean), potential_edges: [], delegated_count: 0},
+    };
+  };
+})();
+
+/* ── data fetch ────────────────────────────────────────────────────────── */
+async function poll() {
+  try {
+    const t = DEMO ? demo() : await (await fetch("/api/telemetry", {cache:"no-store"})).json();
+    if (t && t.drones) { ingest(t); S.last = Date.now(); }
+  } catch (e) { /* server down: link indicator shows it */ }
+  link();
+}
+async function pollTraining() {
+  if (DEMO) return drawTraining({Iteration:[...Array(60).keys()], Reward:[...Array(60).keys()].map(i => -40 + 70*(1-Math.exp(-i/18)) + 6*Math.sin(i))});
+  try { drawTraining(await (await fetch("/api/metrics", {cache:"no-store"})).json()); } catch (e) {}
+}
+
+function link() {
+  const el = $("link"), age = Date.now() - S.last;
+  el.className = "link " + (DEMO ? "demo" : !S.last ? "" : age < 3000 ? "live" : "stale");
+  $("linkTxt").textContent = DEMO ? "DEMO DATA" : !S.last ? "NO LINK" : age < 3000 ? "LIVE" : "STALE " + Math.round(age/1000) + "s";
+  $("kClock").textContent = new Date().toISOString().slice(11, 19);
+}
+
+function log(cls, msg, step) {
+  S.events.unshift({cls, msg, step});
+  S.events.length = Math.min(S.events.length, 200);
+  $("log").innerHTML = S.events.map(e => `<div><span class="t">#${e.step}</span><span class="${e.cls}">${e.msg}</span></div>`).join("");
+  $("logN").textContent = S.events.length;
+}
+
+function ingest(t) {
+  const p = S.prev;
+  if (p && t.episode !== p.episode) { S.trails = {}; S.cov = []; S.covGrid.clear(); log("info", `Episode ${t.episode} started`, t.step); }
+  if (!p) log("info", `Telemetry link established (${Object.keys(t.drones).length} UAVs)`, t.step);
+  for (const [id, d] of Object.entries(t.drones)) {
+    (S.trails[id] = S.trails[id] || []).push([d.pos[0], d.pos[1]]);
+    if (S.trails[id].length > 400) S.trails[id].shift();
+    S.covGrid.add(Math.round(d.pos[0]/10) + "," + Math.round(d.pos[1]/10));
+    const pd = p && p.drones[id];
+    if (pd && pd.state !== d.state) log(d.state === "CONFIRM" || d.state === "RESCUE" ? "ok" : d.state === "PATROL" ? "dim" : "warn", `${id}: ${pd.state} → ${d.state}`, t.step);
+    if (pd && pd.battery >= 20 && d.battery < 20) log("crit", `${id}: battery low (${d.battery.toFixed(0)}%)`, t.step);
+    if (pd && !pd.delegated && d.delegated) log("warn", `${id}: task delegated`, t.step);
+  }
+  (t.victims || []).forEach((v, i) => { if (v.rescued && p && p.victims && p.victims[i] && !p.victims[i].rescued) log("ok", `Victim ${i+1} confirmed at (${v.xy[0].toFixed(0)}, ${v.xy[1].toFixed(0)})`, t.step); });
+  S.cov.push(+t.coverage_pct || 0); if (S.cov.length > 600) S.cov.shift();
+  S.prev = t; S.tel = t;
+  render();
+}
+
+/* ── render ────────────────────────────────────────────────────────────── */
+function render() {
+  const t = S.tel, ids = Object.keys(t.drones);
+  const rescued = (t.victims || []).filter(v => v.rescued).length, nv = (t.victims || []).length;
+  const meanBat = ids.reduce((a, k) => a + t.drones[k].battery, 0) / ids.length;
+  $("kEp").textContent = t.episode; $("kStep").textContent = `${t.step}/${t.max_steps}`;
+  $("kCov").textContent = (+t.coverage_pct).toFixed(1) + "%"; $("kRes").textContent = `${rescued}/${nv}`;
+  $("kBat").textContent = meanBat.toFixed(0) + "%"; $("kBat").style.color = meanBat < 25 ? "var(--crit)" : meanBat < 50 ? "var(--warn)" : "";
+  $("fleetN").textContent = ids.length + " airborne";
+  $("fleet").innerHTML = ids.map((id, i) => {
+    const d = t.drones[id], b = d.battery, bc = b < 20 ? "var(--crit)" : b < 45 ? "var(--warn)" : "var(--ok)";
+    return `<tr data-id="${id}" class="${S.sel === id ? "sel" : ""}"><td><span style="color:${COLORS[i%10]}">■</span> ${id.replace("Drone","UAV-")}</td>
+      <td><span class="tag st-${d.state}">${d.state.replace("_"," ")}</span></td>
+      <td><div class="bat"><div class="bar"><div style="width:${b}%;background:${bc}"></div></div>${b.toFixed(0)}%</div></td>
+      <td>${(-d.pos[2]).toFixed(0)} m</td><td>${d.state === "PATROL" ? "<span class=dim>—</span>" : (d.doa_deg ?? 0).toFixed(0) + "°"}</td></tr>`;
+  }).join("");
+  const snr = t.audio && t.audio.snr_db;
+  $("sSnr").textContent = snr != null ? (+snr).toFixed(1) + " dB" : "–";
+  $("sLocks").textContent = (t.gnn_debug?.audio_locks || []).length;
+  const mc = t.rescue_stats?.mean_confidence ?? t.rescue_stats?.avg_confidence;
+  $("sYolo").textContent = mc != null ? (+mc).toFixed(2) : "–";
+  $("sDel").textContent = t.gnn_debug?.delegated_count ?? 0;
+  $("cCov").textContent = (+t.coverage_pct).toFixed(1) + "%";
+  drawMap(); drawLine($("chCov"), [S.cov], ["#3fa7ff"], 0, 100, "%");
+  drawBatteries();
+}
+
+function fit(cv) { const r = cv.getBoundingClientRect(), k = devicePixelRatio || 1; cv.width = r.width*k; cv.height = r.height*k; const c = cv.getContext("2d"); c.setTransform(k,0,0,k,0,0); return [c, r.width, r.height]; }
+
+function drawMap() {
+  const t = S.tel, [c, W, H] = fit($("map"));
+  c.fillStyle = "#0a0e13"; c.fillRect(0, 0, W, H);
+  // extent: all drones, victims, trails, min ±150 m
+  let ext = 150;
+  for (const d of Object.values(t.drones)) ext = Math.max(ext, Math.abs(d.pos[0]) + 20, Math.abs(d.pos[1]) + 20);
+  for (const v of t.victims || []) ext = Math.max(ext, Math.abs(v.xy[0]) + 20, Math.abs(v.xy[1]) + 20);
+  const sc = Math.min(W, H) / (2*ext), cx = W/2, cy = H/2;
+  const P = (x, y) => [cx + y*sc, cy - x*sc];  // NED: north up, east right
+  // coverage cells
+  c.fillStyle = "rgba(40,90,130,.28)";
+  for (const k of S.covGrid) { const [i, j] = k.split(",").map(Number); const [px, py] = P(i*10+5, j*10-5); c.fillRect(px, py, 10*sc, 10*sc); }
+  // grid
+  const step = [10,25,50,100,250,500].find(s => s*sc > 55) || 1000;
+  c.strokeStyle = "#16202b"; c.lineWidth = 1; c.font = "10px " + getComputedStyle(document.body).getPropertyValue("--mono"); c.fillStyle = "#4d5a68";
+  for (let v = -Math.ceil(ext/step)*step; v <= ext; v += step) {
+    const [x1] = P(0, v), [, y1] = P(v, 0);
+    c.beginPath(); c.moveTo(x1, 0); c.lineTo(x1, H); c.moveTo(0, y1); c.lineTo(W, y1); c.stroke();
+    if (v) { c.fillText(v + "", x1 + 3, H - 6); c.fillText(v + "", 4, y1 - 3); }
+  }
+  // range rings + base
+  c.strokeStyle = "#1e2c3a"; [50,100,150].forEach(r => { c.beginPath(); c.arc(cx, cy, r*sc, 0, 7); c.stroke(); });
+  c.strokeStyle = "#3fa7ff"; c.lineWidth = 1.5; c.strokeRect(cx-6, cy-6, 12, 12); c.fillStyle = "#3fa7ff"; c.fillText("BASE", cx + 9, cy + 4);
+  // north arrow
+  c.fillStyle = "#7d8a99"; c.beginPath(); c.moveTo(W-24, 18); c.lineTo(W-30, 32); c.lineTo(W-18, 32); c.fill(); c.fillText("N", W-27, 44);
+  // comms links
+  const ids = Object.keys(t.drones);
+  c.lineWidth = 1;
+  for (const e of t.gnn_debug?.potential_edges || []) {
+    const a = t.drones[e.from], b = t.drones[e.to]; if (!a || !b) continue;
+    c.strokeStyle = `rgba(167,139,250,${0.15 + 0.5*(e.signal_strength ?? .5)})`; c.setLineDash([4, 4]);
+    c.beginPath(); c.moveTo(...P(a.pos[0], a.pos[1])); c.lineTo(...P(b.pos[0], b.pos[1])); c.stroke();
+  }
+  c.setLineDash([]);
+  // victims
+  (t.victims || []).forEach((v, i) => {
+    const [x, y] = P(v.xy[0], v.xy[1]);
+    c.strokeStyle = v.rescued ? "#34c47c" : "#ff5a5f"; c.lineWidth = 2;
+    c.beginPath(); c.moveTo(x, y-8); c.lineTo(x+8, y); c.lineTo(x, y+8); c.lineTo(x-8, y); c.closePath(); c.stroke();
+    if (v.rescued) { c.beginPath(); c.moveTo(x-3, y); c.lineTo(x-1, y+3); c.lineTo(x+4, y-3); c.stroke(); }
+    c.fillStyle = v.rescued ? "#34c47c" : "#ff5a5f"; c.fillText("V" + (i+1), x + 11, y + 4);
+  });
+  // trails, bearings, drones
+  ids.forEach((id, i) => {
+    const d = t.drones[id], col = COLORS[i%10], tr = S.trails[id] || [];
+    c.strokeStyle = col + "55"; c.lineWidth = 1.5; c.beginPath();
+    tr.forEach((p, k) => { const [x, y] = P(p[0], p[1]); k ? c.lineTo(x, y) : c.moveTo(x, y); }); c.stroke();
+    const [x, y] = P(d.pos[0], d.pos[1]);
+    if (d.state !== "PATROL" && d.doa_deg != null) {
+      const a = d.doa_deg*Math.PI/180, L = 70*sc + 40;
+      const g = c.createLinearGradient(x, y, x + Math.sin(a)*L, y - Math.cos(a)*L);
+      g.addColorStop(0, "rgba(242,182,50,.9)"); g.addColorStop(1, "rgba(242,182,50,0)");
+      c.strokeStyle = g; c.lineWidth = 2; c.beginPath(); c.moveTo(x, y); c.lineTo(x + Math.sin(a)*L, y - Math.cos(a)*L); c.stroke();
+    }
+    if (S.sel === id) { c.strokeStyle = "#fff"; c.lineWidth = 1; c.beginPath(); c.arc(x, y, 13, 0, 7); c.stroke(); }
+    c.fillStyle = col; c.strokeStyle = "#0a0e13"; c.lineWidth = 2;
+    c.beginPath(); c.moveTo(x, y-8); c.lineTo(x+6, y+6); c.lineTo(x, y+3); c.lineTo(x-6, y+6); c.closePath(); c.fill(); c.stroke();
+    c.fillStyle = "#d7e0ea"; c.fillText(id.replace("Drone", "U"), x + 10, y - 6);
+  });
+  $("mapInfo").textContent = `world NED · grid ${step} m · ${ids.length} UAV · ${(t.victims || []).length} victims`;
+}
+
+function drawLine(cv, series, cols, lo, hi, unit) {
+  const [c, W, H] = fit(cv); c.clearRect(0, 0, W, H);
+  const pl = 30, pb = 14, w = W - pl, h = H - pb;
+  c.strokeStyle = "#1a2430"; c.fillStyle = "#4d5a68"; c.font = "10px Consolas,monospace";
+  [0, .5, 1].forEach(f => { const y = h - f*h + .5; c.beginPath(); c.moveTo(pl, y); c.lineTo(W, y); c.stroke(); c.fillText((lo + f*(hi-lo)).toFixed(0), 2, y + 3); });
+  series.forEach((s, k) => {
+    if (s.length < 2) return;
+    c.strokeStyle = cols[k]; c.lineWidth = 1.6; c.beginPath();
+    s.forEach((v, i) => { const x = pl + i/(s.length-1)*w, y = h - (v-lo)/(hi-lo || 1)*h; i ? c.lineTo(x, y) : c.moveTo(x, y); });
+    c.stroke();
+    if (k === 0) { c.lineTo(W, h); c.lineTo(pl, h); c.closePath(); c.fillStyle = cols[k] + "18"; c.fill(); }
+  });
+}
+
+function drawBatteries() {
+  const t = S.tel, ids = Object.keys(t.drones), [c, W, H] = fit($("chBat"));
+  c.clearRect(0, 0, W, H);
+  const bw = Math.min(46, (W - 20) / ids.length - 10);
+  c.font = "10px Consolas,monospace";
+  ids.forEach((id, i) => {
+    const b = t.drones[id].battery, x = 10 + i*(bw + 10), h = (H - 28) * b/100;
+    c.fillStyle = "#1a2430"; c.fillRect(x, 6, bw, H - 28);
+    c.fillStyle = b < 20 ? "#ff5a5f" : b < 45 ? "#f2b632" : "#34c47c"; c.fillRect(x, 6 + (H - 28) - h, bw, h);
+    c.fillStyle = "#7d8a99"; c.fillText(id.replace("Drone", "U"), x + bw/2 - 6, H - 8);
+    const ly = h > 16 ? 6 + (H - 28) - h + 12 : 6 + (H - 28) - h - 3;
+    c.fillStyle = h > 16 ? "#0b0f14" : "#d7e0ea"; c.fillText(b.toFixed(0) + "%", x + bw/2 - 9, ly);
+  });
+}
+
+function drawTraining(m) {
+  const r = m && m.Reward || [];
+  $("rwEmpty").style.display = r.length > 1 ? "none" : "";
+  if (r.length < 2) return;
+  const lo = Math.min(...r), hi = Math.max(...r);
+  const k = Math.max(1, Math.round(r.length/25)), sm = r.map((_, i) => { const a = r.slice(Math.max(0, i-k), i+1); return a.reduce((x, y) => x + y, 0) / a.length; });
+  drawLine($("chRw"), [sm, r], ["#34c47c", "#34c47c40"], lo, hi);
+  $("cRw").textContent = `${r.length} it · last ${sm[sm.length-1].toFixed(1)}`;
+}
+
+$("fleet").addEventListener("click", e => { const tr = e.target.closest("tr"); if (tr) { S.sel = S.sel === tr.dataset.id ? null : tr.dataset.id; if (S.tel) render(); } });
+addEventListener("resize", () => S.tel && render());
+setInterval(poll, DEMO ? 200 : 500); setInterval(pollTraining, 5000); setInterval(link, 1000);
+poll(); pollTraining();
+</script>
+</body>
+</html>
